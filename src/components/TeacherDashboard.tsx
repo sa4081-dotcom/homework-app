@@ -16,6 +16,7 @@ import {
   CopyPlus,
   Printer,
   BookOpen,
+  Settings,
 } from 'lucide-react';
 import {
   AppData,
@@ -36,8 +37,9 @@ import { HomeworkBuilder } from './HomeworkBuilder';
 import { TeacherHomeworkDetail } from './TeacherHomeworkDetail';
 import { TeacherReports } from './TeacherReports';
 import { PrintReportPage } from './PrintReportPage';
+import { TeacherSettings } from './TeacherSettings';
 
-type NavTab = 'homeworks' | 'classes' | 'reports';
+type NavTab = 'homeworks' | 'classes' | 'reports' | 'settings';
 
 export function TeacherDashboard({
   data,
@@ -274,7 +276,7 @@ export function TeacherDashboard({
     <div className="min-h-[100dvh] bg-slate-50 flex flex-col">
       {/* Top 3-zone header (hidden on print) */}
       <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="mx-auto max-w-6xl px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Brand */}
           <BrandMark
             compact
@@ -334,8 +336,8 @@ export function TeacherDashboard({
             </button>
           </nav>
 
-          {/* Zone 3: Single primary action / sign out */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Primary action / Settings (always visible) / sign out */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={openNewHomework}
@@ -343,6 +345,24 @@ export function TeacherDashboard({
             >
               <Plus className="h-4 w-4" />
               <span>واجب جديد</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBuilderOpen(false);
+                setActiveHomeworkId(null);
+                setNav('settings');
+              }}
+              className={`inline-flex items-center gap-1.5 min-h-[42px] px-3 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
+                nav === 'settings'
+                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 bg-white'
+              }`}
+              aria-label="الإعدادات"
+              title="الإعدادات"
+            >
+              <Settings className="h-5 w-5" />
+              <span>الإعدادات</span>
             </button>
             <button
               type="button"
@@ -370,6 +390,11 @@ export function TeacherDashboard({
               setEditingHomework(null);
             }}
             onNotify={onNotify}
+            onOpenSettings={() => {
+              setBuilderOpen(false);
+              setActiveHomeworkId(null);
+              setNav('settings');
+            }}
           />
         ) : activeHomework && activeHomeworkClass ? (
           <TeacherHomeworkDetail
@@ -393,6 +418,11 @@ export function TeacherDashboard({
             }
             onNotify={onNotify}
           />
+        ) : nav === 'settings' ? (
+          <TeacherSettings
+            onBack={() => setNav('homeworks')}
+            onNotify={onNotify}
+          />
         ) : nav === 'classes' ? (
           <TeacherClasses
             classes={data.classes}
@@ -402,6 +432,11 @@ export function TeacherDashboard({
             onUpdateClass={handleUpdateClass}
             onDeleteClass={handleDeleteClass}
             onNotify={onNotify}
+            onOpenSettings={() => {
+              setBuilderOpen(false);
+              setActiveHomeworkId(null);
+              setNav('settings');
+            }}
           />
         ) : nav === 'reports' ? (
           <TeacherReports

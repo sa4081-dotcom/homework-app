@@ -17,6 +17,11 @@ import {
   normalizeArabicForCompare,
   toAr,
 } from '../lib/arabic';
+import {
+  extractStudentsFromPdfWithGemini,
+  GeminiClientError,
+  getStoredGeminiKey,
+} from '../lib/geminiClient';
 
 interface PreviewItem {
   id: string;
@@ -29,12 +34,14 @@ export function ImportNamesModal({
   existingStudents,
   onConfirmImport,
   onClose,
+  onOpenSettings,
 }: {
   open: boolean;
   classNameLabel: string;
   existingStudents: Student[];
   onConfirmImport: (newStudents: Student[], skippedDuplicates: number) => void;
   onClose: () => void;
+  onOpenSettings?: () => void;
 }) {
   const [method, setMethod] = useState<'paste' | 'pdf'>('paste');
   const [rawText, setRawText] = useState('');
@@ -117,6 +124,12 @@ export function ImportNamesModal({
       return;
     }
 
+    if (!getStoredGeminiKey()) {
+      setError('أضف مفتاح Gemini أولاً لاستخراج الأسماء من PDF، أو استخدم "لصق نص" مباشرة.');
+      if (pdfInputRef.current) pdfInputRef.current.value = '';
+      return;
+    }
+
     setPdfFileName(file.name);
     setPdfLoading(true);
     try {
@@ -130,33 +143,7 @@ export function ImportNamesModal({
         reader.readAsDataURL(file);
       });
 
-      const res = await fetch('/api/extract-students-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pdfBase64: base64 }),
-      });
-
-      const payload = (await res.json().catch(() => ({}))) as {
-        names?: string[];
-        error?: string;
-      };
-
-      if (!res.ok) {
-        if (res.status === 404 || res.status === 503) {
-          setError(
-            payload.error ||
-              'أضف مفتاح Gemini من الإعدادات أو شغّل الخادم لاستخراج الأسماء من PDF. يمكنك استخدام "لصق نص" الآن.'
-          );
-          return;
-        }
-        setError(
-          payload.error ||
-            'تعذّر استخراج الأسماء من ملف PDF. جرّب ملفاً أوضح أو استخدم لصق النص.'
-        );
-        return;
-      }
-
-      const rawNames = payload.names ?? [];
+      const rawNames = await extractStudentsFromPdfWithGemini(base64);
       const cleaned = cleanExtractedStudentNames(rawNames.join('\n'));
       if (cleaned.length === 0) {
         setError('لم يُعثر على أسماء طلاب واضحة داخل هذا الملف.');
@@ -164,10 +151,12 @@ export function ImportNamesModal({
       }
 
       setPreviewItems(cleaned.map((name) => ({ id: createId('imp'), name })));
-    } catch {
-      setError(
-        'أضف مفتاح Gemini من الإعدادات أو تأكد من تشغيل الخادم لقراءة PDF. يمكنك استخدام "لصق نص" الآن.'
-      );
+    } catch (err) {
+      if (err instanceof GeminiClientError) {
+        setError(err.message);
+      } else {
+        setError('المفتاح خطأ، تأكد منه أو احصل على مفتاح جديد');
+      }
     } finally {
       setPdfLoading(false);
       if (pdfInputRef.current) {
@@ -359,9 +348,21 @@ export function ImportNamesModal({
                   {error && (
                     <div
                       role="alert"
-                      className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+                      className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 space-y-2"
                     >
-                      {error}
+                      <p>{error}</p>
+                      {onOpenSettings && error.includes('مفتاح') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenSettings();
+                          }}
+                          className="inline-flex items-center justify-center min-h-[40px] rounded-lg bg-blue-700 px-4 text-sm font-bold text-white hover:bg-blue-800"
+                        >
+                          الذهاب للإعدادات
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

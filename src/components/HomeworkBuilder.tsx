@@ -25,6 +25,12 @@ import {
   toLocalDateTimeInput,
 } from '../lib/arabic';
 import { getLessonPages, saveLessonPage } from '../lib/mediaStore';
+import {
+  GeminiClientError,
+  generateQuestionsFromLessonWithGemini,
+  getStoredGeminiKey,
+  readLessonPageWithGemini,
+} from '../lib/geminiClient';
 import { LessonPagesViewer } from './LessonPagesViewer';
 
 const MAX_LESSON_PAGES = 15;
@@ -67,6 +73,7 @@ export function HomeworkBuilder({
   onSave,
   onCancel,
   onNotify,
+  onOpenSettings,
 }: {
   classes: Classroom[];
   initialClassId: string | null;
@@ -74,6 +81,7 @@ export function HomeworkBuilder({
   onSave: (hw: Homework) => void;
   onCancel: () => void;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
+  onOpenSettings?: () => void;
 }) {
   const defaultStart = new Date();
   const defaultDeadline = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
@@ -113,6 +121,7 @@ export function HomeworkBuilder({
   const [aiError, setAiError] = useState('');
   const [savingPages, setSavingPages] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [missingKeyModalOpen, setMissingKeyModalOpen] = useState(false);
 
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -197,6 +206,11 @@ export function HomeworkBuilder({
   };
 
   const handleGenerateFromAllPages = async () => {
+    if (!getStoredGeminiKey()) {
+      setMissingKeyModalOpen(true);
+      return;
+    }
+
     if (lessonPages.length === 0) {
       setAiError('يرجى إضافة صفحة واحدة على الأقل من الدرس أولاً.');
       return;
@@ -227,38 +241,13 @@ export function HomeworkBuilder({
             ? page.previewUrl.split(',')[1]
             : page.previewUrl);
 
-        const readRes = await fetch('/api/read-lesson-page', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: base64Data,
-            mimeType: page.mimeType || 'image/jpeg',
-            pageNumber: i + 1,
-            totalPages: total,
-          }),
+        const content = await readLessonPageWithGemini({
+          imageBase64: base64Data,
+          mimeType: page.mimeType || 'image/jpeg',
+          pageNumber: i + 1,
+          totalPages: total,
         });
 
-        const readPayload = (await readRes.json().catch(() => ({}))) as {
-          content?: string;
-          error?: string;
-        };
-
-        if (!readRes.ok) {
-          if (readRes.status === 404 || readRes.status === 503) {
-            setAiError(
-              readPayload.error ||
-                'أضف مفتاح Gemini من الإعدادات أو شغّل الخادم لتوليد الأسئلة من صور الكتاب. يمكنك إضافة الأسئلة يدوياً الآن.'
-            );
-            return;
-          }
-          setAiError(
-            readPayload.error ||
-              `تعذّر قراءة الصفحة رقم ${toAr(i + 1)}. يمكنك حذفها أو المحاولة مرة أخرى.`
-          );
-          return;
-        }
-
-        const content = (readPayload.content ?? '').trim();
         // Cache extracted text on the page object so retries are instant
         setLessonPages((prev) =>
           prev.map((p) => (p.id === page.id ? { ...p, extractedText: content } : p))
@@ -282,42 +271,11 @@ export function HomeworkBuilder({
       );
       setProgressPercent(92);
 
-      const genRes = await fetch('/api/generate-questions-from-lesson', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pages: extractedPages,
-          questionCount,
-          subjectHint: subjectHint.trim() || subject.trim(),
-        }),
+      const genPayload = await generateQuestionsFromLessonWithGemini({
+        pages: extractedPages,
+        questionCount,
+        subjectHint: subjectHint.trim() || subject.trim(),
       });
-
-      const genPayload = (await genRes.json().catch(() => ({}))) as {
-        error?: string;
-        suggestedTitle?: string;
-        questions?: Array<{
-          type: 'mcq' | 'true_false';
-          text: string;
-          options: string[];
-          correctIndex: number;
-          explanation?: string;
-        }>;
-      };
-
-      if (!genRes.ok) {
-        if (genRes.status === 404 || genRes.status === 503) {
-          setAiError(
-            genPayload.error ||
-              'أضف مفتاح Gemini من الإعدادات أو شغّل الخادم لتوليد الأسئلة من صور الكتاب. يمكنك إضافة الأسئلة يدوياً الآن.'
-          );
-          return;
-        }
-        setAiError(
-          genPayload.error ||
-            'تعذّر توليد الأسئلة من الدرس. يرجى المحاولة مرة أخرى.'
-        );
-        return;
-      }
 
       const generated = (genPayload.questions ?? []).map((q) => ({
         id: createId('q'),
@@ -348,9 +306,17 @@ export function HomeworkBuilder({
         } وتوليد ${toAr(generated.length)} أسئلة تغطي كامل الدرس.`,
         'success'
       );
-    } catch {
+    } catch (err) {
+      if (err instanceof GeminiClientError) {
+        if (err.code === 'missing_key') {
+          setMissingKeyModalOpen(true);
+          return;
+        }
+        setAiError(err.message);
+        return;
+      }
       setAiError(
-        'تعذّر الاتصال بالخادم لقراءة الصفحات. تأكد من الاتصال بالإنترنت وحاول مجدداً.'
+        'المفتاح خطأ، تأكد منه أو احصل على مفتاح جديد'
       );
     } finally {
       setGenerating(false);
@@ -1112,6 +1078,51 @@ export function HomeworkBuilder({
         initialIndex={previewIndex ?? 0}
         onClose={() => setPreviewIndex(null)}
       />
+
+      {/* Missing Gemini API key popup */}
+      {missingKeyModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="missing-key-title"
+          onClick={() => setMissingKeyModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-slate-200 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              id="missing-key-title"
+              className="text-xl font-extrabold text-slate-900"
+            >
+              أضف مفتاح Gemini أولاً
+            </h3>
+            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+              لقراءة صفحات الدرس وتوليد الأسئلة تلقائياً، أضف مفتاحك من صفحة الإعدادات.
+            </p>
+            <div className="flex flex-col gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMissingKeyModalOpen(false);
+                  onOpenSettings?.();
+                }}
+                className="w-full min-h-[48px] rounded-xl bg-blue-700 px-5 text-base font-bold text-white hover:bg-blue-800 transition-colors"
+              >
+                الذهاب للإعدادات
+              </button>
+              <button
+                type="button"
+                onClick={() => setMissingKeyModalOpen(false)}
+                className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-white px-5 text-base font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

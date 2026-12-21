@@ -31,7 +31,15 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build application
+        env:
+          NODE_ENV: production
         run: npm run build
+
+      - name: Prepare GitHub Pages fallback files
+        run: |
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
+          cat dist/index.html
 
       - name: Upload dist artifact
         uses: actions/upload-pages-artifact@v3

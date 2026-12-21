@@ -1,0 +1,6 @@
+{
+  "name": "الواجب المنزلي",
+  "description": "تطبيق الواجب المنزلي للمعلمين والطلاب: إنشاء الواجبات من صور صفحات الكتاب بالذكاء الاصطناعي أو يدوياً، تصحيح تلقائي، لوحة شرف، وتقارير جاهزة للطباعة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

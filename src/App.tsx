@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppData, Submission, TeacherProfile } from './types';
-import { loadAppData, saveAppData } from './lib/store';
+import { createDemoData, loadAppData, saveAppData } from './lib/store';
 import { RoleSelector } from './components/RoleSelector';
 import { TeacherAuth } from './components/TeacherAuth';
 import { TeacherDashboard } from './components/TeacherDashboard';
@@ -10,7 +10,13 @@ import { ToastBanner } from './components/UI';
 type Screen = 'role' | 'teacher_auth' | 'teacher_app' | 'student_app';
 
 export default function App() {
-  const [data, setData] = useState<AppData>(() => loadAppData());
+  const [data, setData] = useState<AppData>(() => {
+    try {
+      return loadAppData();
+    } catch {
+      return createDemoData();
+    }
+  });
   const [screen, setScreen] = useState<Screen>('role');
   const [studentPreviewCode, setStudentPreviewCode] = useState<string | null>(
     null

@@ -142,6 +142,13 @@ export function ImportNamesModal({
       };
 
       if (!res.ok) {
+        if (res.status === 404 || res.status === 503) {
+          setError(
+            payload.error ||
+              'أضف مفتاح Gemini من الإعدادات أو شغّل الخادم لاستخراج الأسماء من PDF. يمكنك استخدام "لصق نص" الآن.'
+          );
+          return;
+        }
         setError(
           payload.error ||
             'تعذّر استخراج الأسماء من ملف PDF. جرّب ملفاً أوضح أو استخدم لصق النص.'
@@ -158,7 +165,9 @@ export function ImportNamesModal({
 
       setPreviewItems(cleaned.map((name) => ({ id: createId('imp'), name })));
     } catch {
-      setError('تعذّر الاتصال بالخادم لقراءة ملف PDF. حاول مرة أخرى.');
+      setError(
+        'أضف مفتاح Gemini من الإعدادات أو تأكد من تشغيل الخادم لقراءة PDF. يمكنك استخدام "لصق نص" الآن.'
+      );
     } finally {
       setPdfLoading(false);
       if (pdfInputRef.current) {

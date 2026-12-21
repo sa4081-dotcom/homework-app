@@ -244,6 +244,13 @@ export function HomeworkBuilder({
         };
 
         if (!readRes.ok) {
+          if (readRes.status === 404 || readRes.status === 503) {
+            setAiError(
+              readPayload.error ||
+                'أضف مفتاح Gemini من الإعدادات أو شغّل الخادم لتوليد الأسئلة من صور الكتاب. يمكنك إضافة الأسئلة يدوياً الآن.'
+            );
+            return;
+          }
           setAiError(
             readPayload.error ||
               `تعذّر قراءة الصفحة رقم ${toAr(i + 1)}. يمكنك حذفها أو المحاولة مرة أخرى.`
@@ -298,6 +305,13 @@ export function HomeworkBuilder({
       };
 
       if (!genRes.ok) {
+        if (genRes.status === 404 || genRes.status === 503) {
+          setAiError(
+            genPayload.error ||
+              'أضف مفتاح Gemini من الإعدادات أو شغّل الخادم لتوليد الأسئلة من صور الكتاب. يمكنك إضافة الأسئلة يدوياً الآن.'
+          );
+          return;
+        }
         setAiError(
           genPayload.error ||
             'تعذّر توليد الأسئلة من الدرس. يرجى المحاولة مرة أخرى.'

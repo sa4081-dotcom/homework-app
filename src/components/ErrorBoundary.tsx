@@ -48,10 +48,13 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                this.setState({ hasError: false, errorMessage: '' });
+                window.location.reload();
+              }}
               className="w-full min-h-[48px] rounded-xl bg-blue-700 px-5 text-base font-bold text-white hover:bg-blue-800"
             >
-              إعادة تحميل الصفحة
+              إعادة المحاولة
             </button>
           </div>
         </div>

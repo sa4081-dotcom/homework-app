@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Printer, User, Users, Star, AlertCircle } from 'lucide-react';
 import { Classroom, Homework, ReportSettings, Submission } from '../types';
 import {

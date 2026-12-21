@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   BookOpenCheck,
   Users,
@@ -23,7 +23,6 @@ import {
   Homework,
   Reminder,
   ReportSettings,
-  Submission,
 } from '../types';
 import {
   createId,

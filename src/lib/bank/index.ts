@@ -41,9 +41,14 @@ import { DIGITAL_2M_F1_AR } from './digital_2m_f1_ar';
 import { DIGITAL_2M_F2_AR } from './digital_2m_f2_ar';
 import { DIGITAL_3M_F1_AR } from './digital_3m_f1_ar';
 import { DIGITAL_3M_F2_AR } from './digital_3m_f2_ar';
+import { MATH_3IB_F1_AR } from './math_3ib_f1_ar';
+import { MATH_3IB_F2_AR } from './math_3ib_f2_ar';
+import { LUGHATI_3IB_F1_AR } from './lughati_3ib_f1_ar';
+import { LUGHATI_3IB_F2_AR } from './lughati_3ib_f2_ar';
 
 /**
  * Single JS array BANK built strictly from the attached files:
+ * Middle School (المرحلة المتوسطة — 1m, 2m, 3m):
  * - Islamic Studies (6 files): 324 lessons, 2,268 questions (MCQ & True/False only)
  * - Math (6 files): 180 lessons, 1,260 questions (MCQ & True/False only)
  * - Science (6 files): 180 lessons, 1,260 questions (MCQ & True/False only)
@@ -51,7 +56,10 @@ import { DIGITAL_3M_F2_AR } from './digital_3m_f2_ar';
  * - English (6 files): 180 lessons, 1,260 questions (MCQ & True/False only)
  * - Social Studies / الدراسات الاجتماعية (6 files): 180 lessons, 1,260 questions (MCQ & True/False only)
  * - Digital Skills / المهارات الرقمية (6 files): 180 lessons, 1,260 questions (MCQ & True/False only)
- * Grand Total: 1,404 lessons, 9,828 questions.
+ * Primary School (المرحلة الابتدائية — 3ib):
+ * - Math / الرياضيات (2 files): 100 lessons, 2,200 questions (MCQ & True/False only)
+ * - Lughati / لغتي (2 files): 100 lessons, 2,200 questions (MCQ & True/False only)
+ * Grand Total: 1,604 lessons, 14,228 questions.
  */
 export const BANK: CurriculumBankItem[] = [
   ...ISLAMIC_1M_F1_MCQ_TF,
@@ -96,6 +104,10 @@ export const BANK: CurriculumBankItem[] = [
   ...DIGITAL_2M_F2_AR,
   ...DIGITAL_3M_F1_AR,
   ...DIGITAL_3M_F2_AR,
+  ...MATH_3IB_F1_AR,
+  ...MATH_3IB_F2_AR,
+  ...LUGHATI_3IB_F1_AR,
+  ...LUGHATI_3IB_F2_AR,
 ];
 
 export * from './types';
@@ -141,4 +153,8 @@ export { DIGITAL_2M_F1_AR } from './digital_2m_f1_ar';
 export { DIGITAL_2M_F2_AR } from './digital_2m_f2_ar';
 export { DIGITAL_3M_F1_AR } from './digital_3m_f1_ar';
 export { DIGITAL_3M_F2_AR } from './digital_3m_f2_ar';
+export { MATH_3IB_F1_AR } from './math_3ib_f1_ar';
+export { MATH_3IB_F2_AR } from './math_3ib_f2_ar';
+export { LUGHATI_3IB_F1_AR } from './lughati_3ib_f1_ar';
+export { LUGHATI_3IB_F2_AR } from './lughati_3ib_f2_ar';
 

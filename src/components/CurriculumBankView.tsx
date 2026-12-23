@@ -27,10 +27,13 @@ import {
   CurriculumBankItem,
   CurriculumGrade,
   CurriculumSemester,
+  CurriculumStage,
   getBankTypeLabel,
+  getItemStage,
   GRADE_LABELS,
   REVIEW_UNIT_NAME,
   SEMESTER_LABELS,
+  STAGE_LABELS,
 } from '../lib/bank';
 
 interface IndexedBankItem {
@@ -120,13 +123,34 @@ export function CurriculumBankView({
     []
   );
 
-  // Available grades & semesters derived from BANK (automatically expands when 2m/3m/s2 are appended)
-  const availableGrades = useMemo(
-    () => [...new Set(BANK.map((i) => i.grade))] as CurriculumGrade[],
+  // Available stages & grades derived from BANK (keeps الابتدائي and المتوسط cleanly separated)
+  const availableStages = useMemo(
+    () =>
+      (['primary', 'middle'] as CurriculumStage[]).filter((st) =>
+        BANK.some((i) => getItemStage(i) === st)
+      ),
     []
   );
 
+  const [stage, setStage] = useState<CurriculumStage>('middle');
+
+  const availableGrades = useMemo(
+    () =>
+      [
+        ...new Set(
+          BANK.filter((i) => getItemStage(i) === stage).map((i) => i.grade)
+        ),
+      ] as CurriculumGrade[],
+    [stage]
+  );
+
   const [grade, setGrade] = useState<CurriculumGrade>(availableGrades[0] ?? '1m');
+
+  useEffect(() => {
+    if (availableGrades.length > 0 && !availableGrades.includes(grade)) {
+      setGrade(availableGrades[0]);
+    }
+  }, [availableGrades, grade]);
 
   const availableSemesters = useMemo(() => {
     const list = BANK.filter((i) => i.grade === grade).map((i) => i.semester);
@@ -469,7 +493,7 @@ export function CurriculumBankView({
               بنك الأسئلة{subject ? ` — ${subject}` : ''}
             </h2>
             <p className="mt-0.5 text-sm sm:text-base text-slate-600 tabular-nums">
-              {GRADE_LABELS[grade]} · {SEMESTER_LABELS[semester]} ·{' '}
+              {STAGE_LABELS[stage]} · {GRADE_LABELS[grade]} · {SEMESTER_LABELS[semester]} ·{' '}
               {toAr(currentLessonsCount)} درساً · {toAr(currentTotalCount)} سؤالاً
               (اختيار من متعدد وصح/خطأ)
             </p>
@@ -499,13 +523,31 @@ export function CurriculumBankView({
         </button>
       </div>
 
-      {/* Cascading Hierarchical Filters: Grade > Semester > Subject > Unit > Lesson */}
+      {/* Cascading Hierarchical Filters: Stage > Grade > Semester > Subject > Unit > Lesson */}
       <section className="no-print rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {/* 1. Grade */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {/* 1. Stage */}
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1.5">
-              ١. الصف الدراسي
+              ١. المرحلة الدراسية
+            </label>
+            <select
+              value={stage}
+              onChange={(e) => setStage(e.target.value as CurriculumStage)}
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-700 focus:outline-none"
+            >
+              {availableStages.map((st) => (
+                <option key={st} value={st}>
+                  {STAGE_LABELS[st]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 2. Grade */}
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1.5">
+              ٢. الصف الدراسي
             </label>
             <select
               value={grade}
@@ -520,10 +562,10 @@ export function CurriculumBankView({
             </select>
           </div>
 
-          {/* 2. Semester */}
+          {/* 3. Semester */}
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1.5">
-              ٢. الفصل الدراسي
+              ٣. الفصل الدراسي
             </label>
             <select
               value={semester}
@@ -540,10 +582,10 @@ export function CurriculumBankView({
             </select>
           </div>
 
-          {/* 3. Subject */}
+          {/* 4. Subject */}
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1.5">
-              ٣. المادة
+              ٤. المادة
             </label>
             <select
               value={subject}
@@ -558,10 +600,10 @@ export function CurriculumBankView({
             </select>
           </div>
 
-          {/* 4. Unit */}
+          {/* 5. Unit */}
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1.5">
-              ٤. الوحدة / القسم
+              ٥. الوحدة / القسم
             </label>
             <select
               value={unit}
@@ -576,10 +618,10 @@ export function CurriculumBankView({
             </select>
           </div>
 
-          {/* 5. Lesson */}
+          {/* 6. Lesson */}
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1.5">
-              ٥. الدرس
+              ٦. الدرس
             </label>
             <select
               value={lesson}

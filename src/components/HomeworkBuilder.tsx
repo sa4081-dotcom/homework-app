@@ -32,7 +32,7 @@ import {
   toAr,
   toLocalDateTimeInput,
 } from '../lib/arabic';
-import { BANK, GRADE_LABELS, SEMESTER_LABELS } from '../lib/bank';
+import { BANK, getItemStage, GRADE_LABELS, SEMESTER_LABELS, STAGE_LABELS } from '../lib/bank';
 
 const NO_SECTION_LABEL = 'عام';
 const NO_UNIT_LABEL = 'بدون وحدة محددة';
@@ -40,6 +40,7 @@ const NO_LESSON_LABEL = 'بدون درس محدد';
 
 interface UnifiedBankItem {
   key: string;
+  stage: string;
   grade: string;
   semester: string;
   subject: string;
@@ -163,6 +164,7 @@ export function HomeworkBuilder({
           : item.type === 'mcq'
           ? 'mcq'
           : 'short_answer';
+      const stageLabel = STAGE_LABELS[getItemStage(item)];
       const gradeLabel = GRADE_LABELS[item.grade];
       const semesterLabel = SEMESTER_LABELS[item.semester];
       const subjValue = (item.subject ?? '').trim() || NO_SECTION_LABEL;
@@ -181,6 +183,7 @@ export function HomeworkBuilder({
       const searchBlob = normalizeArabicForCompare(
         [
           item.question,
+          stageLabel,
           gradeLabel,
           semesterLabel,
           subjValue,
@@ -192,6 +195,7 @@ export function HomeworkBuilder({
       );
       return {
         key: `curr_${idx}`,
+        stage: stageLabel,
         grade: gradeLabel,
         semester: semesterLabel,
         subject: subjValue,
@@ -210,6 +214,9 @@ export function HomeworkBuilder({
     const customItems: UnifiedBankItem[] = bankQuestions.map((bq) => {
       const parent = bankById.get(bq.bankId);
       const gradeLabel = (parent?.grade ?? '').trim() || GRADE_LABELS['1m'];
+      const stageLabel = gradeLabel.includes('ابتدائي')
+        ? STAGE_LABELS.primary
+        : STAGE_LABELS.middle;
       const semesterLabel =
         (parent?.semester ?? '').trim() || SEMESTER_LABELS[1];
       const subjValue = (
@@ -223,6 +230,7 @@ export function HomeworkBuilder({
       const searchBlob = normalizeArabicForCompare(
         [
           bq.text,
+          stageLabel,
           gradeLabel,
           semesterLabel,
           subjValue,
@@ -235,6 +243,7 @@ export function HomeworkBuilder({
       );
       return {
         key: `custom_${bq.id}`,
+        stage: stageLabel,
         grade: gradeLabel,
         semester: semesterLabel,
         subject: subjValue,
@@ -260,7 +269,8 @@ export function HomeworkBuilder({
     return [...curriculumItems, ...customItems];
   }, [bankQuestions, questionBanks]);
 
-  // Independent sequential cascading filters: الصف -> الفصل -> المادة -> القسم -> الوحدة -> الدرس
+  // Independent sequential cascading filters: المرحلة -> الصف -> الفصل -> المادة -> القسم -> الوحدة -> الدرس
+  const [selectedStage, setSelectedStage] = useState<string>('');
   const [selectedGrade, setSelectedGrade] = useState<string>('');
   const [selectedSemester, setSelectedSemester] = useState<string>('');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
@@ -285,12 +295,33 @@ export function HomeworkBuilder({
   const [modalExplanation, setModalExplanation] = useState('');
   const [modalError, setModalError] = useState('');
 
-  // 1) Available grades
-  const availableGrades = useMemo(() => {
-    const order = [GRADE_LABELS['1m'], GRADE_LABELS['2m'], GRADE_LABELS['3m']];
+  // 1) Available stages (ابتدائي / متوسط)
+  const availableStages = useMemo(() => {
+    const order = [STAGE_LABELS.primary, STAGE_LABELS.middle];
     const set = new Set<string>();
     for (const item of allBankItems) {
-      if (item.grade) set.add(item.grade);
+      if (item.stage) set.add(item.stage);
+    }
+    return Array.from(set).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      return a.localeCompare(b, 'ar');
+    });
+  }, [allBankItems]);
+
+  // 2) Available grades for selectedStage
+  const availableGrades = useMemo(() => {
+    if (!selectedStage) return [];
+    const order = [
+      GRADE_LABELS['3ib'],
+      GRADE_LABELS['1m'],
+      GRADE_LABELS['2m'],
+      GRADE_LABELS['3m'],
+    ];
+    const set = new Set<string>();
+    for (const item of allBankItems) {
+      if (item.stage === selectedStage && item.grade) set.add(item.grade);
     }
     return Array.from(set).sort((a, b) => {
       const ia = order.indexOf(a);
@@ -300,15 +331,19 @@ export function HomeworkBuilder({
       if (ib !== -1) return 1;
       return a.localeCompare(b, 'ar');
     });
-  }, [allBankItems]);
+  }, [allBankItems, selectedStage]);
 
-  // 2) Semesters for selectedGrade
+  // 3) Semesters for selectedStage + selectedGrade
   const availableSemesters = useMemo(() => {
-    if (!selectedGrade) return [];
+    if (!selectedStage || !selectedGrade) return [];
     const order = [SEMESTER_LABELS[1], SEMESTER_LABELS[2]];
     const set = new Set<string>();
     for (const item of allBankItems) {
-      if (item.grade === selectedGrade && item.semester) {
+      if (
+        item.stage === selectedStage &&
+        item.grade === selectedGrade &&
+        item.semester
+      ) {
         set.add(item.semester);
       }
     }
@@ -318,14 +353,15 @@ export function HomeworkBuilder({
       if (ia !== -1 && ib !== -1) return ia - ib;
       return a.localeCompare(b, 'ar');
     });
-  }, [allBankItems, selectedGrade]);
+  }, [allBankItems, selectedStage, selectedGrade]);
 
-  // 3) Subjects for selectedGrade + selectedSemester
+  // 4) Subjects for selectedStage + selectedGrade + selectedSemester
   const availableSubjects = useMemo(() => {
-    if (!selectedGrade || !selectedSemester) return [];
+    if (!selectedStage || !selectedGrade || !selectedSemester) return [];
     const set = new Set<string>();
     for (const item of allBankItems) {
       if (
+        item.stage === selectedStage &&
         item.grade === selectedGrade &&
         item.semester === selectedSemester &&
         item.subject
@@ -334,14 +370,15 @@ export function HomeworkBuilder({
       }
     }
     return Array.from(set);
-  }, [allBankItems, selectedGrade, selectedSemester]);
+  }, [allBankItems, selectedStage, selectedGrade, selectedSemester]);
 
-  // 4) Sections (e.g. التوحيد / التفسير / الحديث / الفقه) for selectedGrade + selectedSemester + selectedSubject
+  // 5) Sections (e.g. التوحيد / التفسير / الحديث / الفقه) for selectedStage + selectedGrade + selectedSemester + selectedSubject
   const availableSections = useMemo(() => {
-    if (!selectedGrade || !selectedSemester || !selectedSubject) return [];
+    if (!selectedStage || !selectedGrade || !selectedSemester || !selectedSubject) return [];
     const set = new Set<string>();
     for (const item of allBankItems) {
       if (
+        item.stage === selectedStage &&
         item.grade === selectedGrade &&
         item.semester === selectedSemester &&
         item.subject === selectedSubject &&
@@ -351,11 +388,12 @@ export function HomeworkBuilder({
       }
     }
     return Array.from(set);
-  }, [allBankItems, selectedGrade, selectedSemester, selectedSubject]);
+  }, [allBankItems, selectedStage, selectedGrade, selectedSemester, selectedSubject]);
 
-  // 5) Clean Units ONLY (no branch prefix, no grade suffix, no semester suffix!)
+  // 6) Clean Units ONLY (no branch prefix, no grade suffix, no semester suffix!)
   const availableUnits = useMemo(() => {
     if (
+      !selectedStage ||
       !selectedGrade ||
       !selectedSemester ||
       !selectedSubject ||
@@ -366,6 +404,7 @@ export function HomeworkBuilder({
     const set = new Set<string>();
     for (const item of allBankItems) {
       if (
+        item.stage === selectedStage &&
         item.grade === selectedGrade &&
         item.semester === selectedSemester &&
         item.subject === selectedSubject &&
@@ -377,15 +416,17 @@ export function HomeworkBuilder({
     return Array.from(set);
   }, [
     allBankItems,
+    selectedStage,
     selectedGrade,
     selectedSemester,
     selectedSubject,
     selectedSection,
   ]);
 
-  // 6) Clean Lessons ONLY (legacy missing lessons grouped under "بدون درس محدد")
+  // 7) Clean Lessons ONLY (legacy missing lessons grouped under "بدون درس محدد")
   const availableLessons = useMemo(() => {
     if (
+      !selectedStage ||
       !selectedGrade ||
       !selectedSemester ||
       !selectedSubject ||
@@ -398,6 +439,7 @@ export function HomeworkBuilder({
     let hasNoLesson = false;
     for (const item of allBankItems) {
       if (
+        item.stage === selectedStage &&
         item.grade === selectedGrade &&
         item.semester === selectedSemester &&
         item.subject === selectedSubject &&
@@ -416,6 +458,7 @@ export function HomeworkBuilder({
     return ordered;
   }, [
     allBankItems,
+    selectedStage,
     selectedGrade,
     selectedSemester,
     selectedSubject,
@@ -426,6 +469,7 @@ export function HomeworkBuilder({
   // Questions ONLY for the exact selected lesson
   const lessonAllQuestions = useMemo(() => {
     if (
+      !selectedStage ||
       !selectedGrade ||
       !selectedSemester ||
       !selectedSubject ||
@@ -437,6 +481,7 @@ export function HomeworkBuilder({
     }
     return allBankItems.filter(
       (item) =>
+        item.stage === selectedStage &&
         item.grade === selectedGrade &&
         item.semester === selectedSemester &&
         item.subject === selectedSubject &&
@@ -446,6 +491,7 @@ export function HomeworkBuilder({
     );
   }, [
     allBankItems,
+    selectedStage,
     selectedGrade,
     selectedSemester,
     selectedSubject,
@@ -484,9 +530,16 @@ export function HomeworkBuilder({
 
   // Strict cascading change handlers (every parent change clears children & selected questions)
   const resetAfter = (
-    level: 'grade' | 'semester' | 'subject' | 'section' | 'unit' | 'lesson'
+    level: 'stage' | 'grade' | 'semester' | 'subject' | 'section' | 'unit' | 'lesson'
   ) => {
-    if (level === 'grade') {
+    if (level === 'stage') {
+      setSelectedGrade('');
+      setSelectedSemester('');
+      setSelectedSubject('');
+      setSelectedSection('');
+      setSelectedUnit('');
+      setSelectedLesson('');
+    } else if (level === 'grade') {
       setSelectedSemester('');
       setSelectedSubject('');
       setSelectedSection('');
@@ -512,6 +565,23 @@ export function HomeworkBuilder({
     setQuestions([]);
   };
 
+  const handleStageChange = (val: string) => {
+    setSelectedStage(val);
+    resetAfter('stage');
+    if (val) {
+      const gradesForStage = Array.from(
+        new Set(
+          allBankItems
+            .filter((item) => item.stage === val && item.grade)
+            .map((item) => item.grade)
+        )
+      );
+      if (gradesForStage.length === 1) {
+        setSelectedGrade(gradesForStage[0]);
+      }
+    }
+  };
+
   const handleGradeChange = (val: string) => {
     setSelectedGrade(val);
     resetAfter('grade');
@@ -532,6 +602,7 @@ export function HomeworkBuilder({
           allBankItems
             .filter(
               (item) =>
+                item.stage === selectedStage &&
                 item.grade === selectedGrade &&
                 item.semester === selectedSemester &&
                 item.subject === val &&
@@ -823,14 +894,16 @@ export function HomeworkBuilder({
     onSave(hw);
   };
 
-  const nextPromptMessage = !selectedGrade
-    ? 'اختر الصف أولاً لعرض الفصول الدراسية المتاحة.'
+  const nextPromptMessage = !selectedStage
+    ? 'اختر المرحلة الدراسية أولاً (ابتدائي أو متوسط).'
+    : !selectedGrade
+    ? 'اختر الصف الدراسي لعرض الفصول الدراسية المتاحة.'
     : !selectedSemester
     ? 'اختر الفصل الدراسي لعرض المواد.'
     : !selectedSubject
     ? 'اختر المادة لعرض الأقسام.'
     : !selectedSection
-    ? 'اختر القسم (مثل: التوحيد / التفسير / الحديث / الفقه) لعرض الوحدات.'
+    ? 'اختر القسم لعرض الوحدات.'
     : !selectedUnit
     ? 'اختر الوحدة لعرض دروسها.'
     : 'اختر الدرس لعرض أسئلة هذا الدرس فقط.';
@@ -962,23 +1035,49 @@ export function HomeworkBuilder({
           </span>
         </div>
 
-        {/* 6 Independent Filter Dropdowns (Zero merged strings!) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 rounded-2xl bg-slate-50 border border-slate-200 p-4">
-          {/* 1. الصف */}
+        {/* 7 Independent Filter Dropdowns (Zero merged strings!) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 rounded-2xl bg-slate-50 border border-slate-200 p-4">
+          {/* 1. المرحلة */}
+          <div>
+            <label
+              htmlFor="hw-bank-stage"
+              className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
+            >
+              ١. المرحلة <span className="text-red-600">*</span>
+            </label>
+            <select
+              id="hw-bank-stage"
+              value={selectedStage}
+              onChange={(e) => handleStageChange(e.target.value)}
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+            >
+              <option value="">اختر المرحلة...</option>
+              {availableStages.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 2. الصف */}
           <div>
             <label
               htmlFor="hw-bank-grade"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ١. الصف <span className="text-red-600">*</span>
+              ٢. الصف <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-grade"
               value={selectedGrade}
+              disabled={!selectedStage}
               onChange={(e) => handleGradeChange(e.target.value)}
-              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
             >
-              <option value="">اختر الصف...</option>
+              <option value="">
+                {selectedStage ? 'اختر الصف...' : 'اختر المرحلة أولاً'}
+              </option>
               {availableGrades.map((g) => (
                 <option key={g} value={g}>
                   {g}
@@ -987,13 +1086,13 @@ export function HomeworkBuilder({
             </select>
           </div>
 
-          {/* 2. الفصل الدراسي */}
+          {/* 3. الفصل الدراسي */}
           <div>
             <label
               htmlFor="hw-bank-semester"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ٢. الفصل الدراسي <span className="text-red-600">*</span>
+              ٣. الفصل الدراسي <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-semester"
@@ -1013,13 +1112,13 @@ export function HomeworkBuilder({
             </select>
           </div>
 
-          {/* 3. المادة */}
+          {/* 4. المادة */}
           <div>
             <label
               htmlFor="hw-bank-subject"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ٣. المادة <span className="text-red-600">*</span>
+              ٤. المادة <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-subject"
@@ -1039,13 +1138,13 @@ export function HomeworkBuilder({
             </select>
           </div>
 
-          {/* 4. القسم */}
+          {/* 5. القسم */}
           <div>
             <label
               htmlFor="hw-bank-section"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ٤. القسم <span className="text-red-600">*</span>
+              ٥. القسم <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-section"
@@ -1065,13 +1164,13 @@ export function HomeworkBuilder({
             </select>
           </div>
 
-          {/* 5. الوحدة (Clean name only!) */}
+          {/* 6. الوحدة (Clean name only!) */}
           <div>
             <label
               htmlFor="hw-bank-unit"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ٥. الوحدة <span className="text-red-600">*</span>
+              ٦. الوحدة <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-unit"
@@ -1091,13 +1190,13 @@ export function HomeworkBuilder({
             </select>
           </div>
 
-          {/* 6. الدرس (Clean name only!) */}
-          <div>
+          {/* 7. الدرس (Clean name only!) */}
+          <div className="sm:col-span-2 lg:col-span-2">
             <label
               htmlFor="hw-bank-lesson"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ٦. الدرس <span className="text-red-600">*</span>
+              ٧. الدرس <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-lesson"

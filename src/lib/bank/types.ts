@@ -1,12 +1,14 @@
-export type CurriculumGrade = '1m' | '2m' | '3m';
+export type CurriculumStage = 'primary' | 'middle';
+export type CurriculumGrade = '3ib' | '1m' | '2m' | '3m';
 export type CurriculumSemester = 1 | 2;
 export type CurriculumBankQuestionType = 'mcq' | 'tf' | 'essay' | 'scenario';
 
 /**
  * Unified flat record schema for the Saudi curriculum question bank (1448هـ / 2026).
- * Later batches (2m, 3m, Semester 2) append directly into the single BANK array using this exact shape.
+ * Later batches append directly into the single BANK array using this exact shape.
  */
 export interface CurriculumBankItem {
+  stage?: CurriculumStage; // optional for legacy middle-school modules (resolved via getStageForGrade)
   grade: CurriculumGrade;
   semester: CurriculumSemester;
   subject: string;
@@ -22,7 +24,28 @@ export interface CurriculumBankItem {
   answer_text?: string; // optional answer key text
 }
 
+export const STAGE_LABELS: Record<CurriculumStage, string> = {
+  primary: 'المرحلة الابتدائية',
+  middle: 'المرحلة المتوسطة',
+};
+
+export const GRADE_STAGE: Record<CurriculumGrade, CurriculumStage> = {
+  '3ib': 'primary',
+  '1m': 'middle',
+  '2m': 'middle',
+  '3m': 'middle',
+};
+
+export function getStageForGrade(grade: CurriculumGrade): CurriculumStage {
+  return GRADE_STAGE[grade] ?? 'middle';
+}
+
+export function getItemStage(item: Pick<CurriculumBankItem, 'stage' | 'grade'>): CurriculumStage {
+  return item.stage ?? getStageForGrade(item.grade);
+}
+
 export const GRADE_LABELS: Record<CurriculumGrade, string> = {
+  '3ib': 'الثالث الابتدائي',
   '1m': 'الأول المتوسط',
   '2m': 'الثاني المتوسط',
   '3m': 'الثالث المتوسط',

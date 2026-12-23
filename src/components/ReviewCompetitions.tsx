@@ -21,6 +21,7 @@ import {
   CurriculumSemester,
   GRADE_LABELS,
   SEMESTER_LABELS,
+  STAGE_LABELS,
 } from '../lib/bank';
 import {
   getOptionLetterArabic,
@@ -454,9 +455,14 @@ export function ReviewCompetitions({
                     }}
                     className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
                   >
-                    <option value="1m">{GRADE_LABELS['1m']}</option>
-                    <option value="2m">{GRADE_LABELS['2m']}</option>
-                    <option value="3m">{GRADE_LABELS['3m']}</option>
+                    <optgroup label={STAGE_LABELS.primary}>
+                      <option value="3ib">{GRADE_LABELS['3ib']}</option>
+                    </optgroup>
+                    <optgroup label={STAGE_LABELS.middle}>
+                      <option value="1m">{GRADE_LABELS['1m']}</option>
+                      <option value="2m">{GRADE_LABELS['2m']}</option>
+                      <option value="3m">{GRADE_LABELS['3m']}</option>
+                    </optgroup>
                   </select>
                 </div>
 

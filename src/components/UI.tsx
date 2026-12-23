@@ -19,17 +19,20 @@ export function BrandMark({
   onClick?: () => void;
 }) {
   const content = (
-    <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-700 text-white shadow-sm">
+    <span className="inline-flex items-center gap-2 sm:gap-2.5 shrink-0 text-right">
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-700 text-white shadow-sm shrink-0">
         <BookOpenCheck className="h-5 w-5" strokeWidth={2.2} />
       </span>
       <span
-        className={`font-bold tracking-tight text-slate-900 ${
-          compact ? 'text-lg' : 'text-xl'
+        className={`font-extrabold tracking-tight text-slate-900 leading-[1.2] ${
+          compact
+            ? 'text-[13px] sm:text-base'
+            : 'text-[14px] sm:text-lg md:text-xl'
         }`}
         style={{ fontFamily: 'var(--font-display)' }}
       >
-        الواجب المنزلي
+        <span className="block sm:inline">المنصة الذكية</span>{' '}
+        <span className="block sm:inline">للواجبات المنزلية</span>
       </span>
     </span>
   );
@@ -39,7 +42,7 @@ export function BrandMark({
       <button
         type="button"
         onClick={onClick}
-        className="inline-flex items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+        className="inline-flex items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 shrink-0"
       >
         {content}
       </button>

@@ -319,7 +319,7 @@ export function TeacherReports({
                     : 'تقرير أداء الطالب في الواجبات المنزلية'}
                 </h1>
                 <p className="mt-1 text-sm text-slate-600">
-                  تطبيق الواجب المنزلي — ملخص الإنجاز والتصنيف
+                  المنصة الذكية للواجبات المنزلية — ملخص الإنجاز والتصنيف
                 </p>
               </div>
               <div className="text-sm text-slate-700 font-semibold">

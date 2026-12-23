@@ -32,14 +32,18 @@ import {
   toAr,
   toLocalDateTimeInput,
 } from '../lib/arabic';
-import { BANK, GRADE_LABELS } from '../lib/bank';
+import { BANK, GRADE_LABELS, SEMESTER_LABELS } from '../lib/bank';
 
+const NO_SECTION_LABEL = 'عام';
 const NO_UNIT_LABEL = 'بدون وحدة محددة';
 const NO_LESSON_LABEL = 'بدون درس محدد';
 
 interface UnifiedBankItem {
   key: string;
+  grade: string;
+  semester: string;
   subject: string;
+  section: string;
   unit: string;
   lesson: string;
   type: QuestionType;
@@ -66,6 +70,24 @@ const TYPE_BADGE_LABELS: Record<QuestionType, string> = {
   fill_blank: 'أكمل الفراغ',
   short_answer: 'سؤال مقالي قصير',
 };
+
+function splitSectionAndUnit(
+  rawUnit: string,
+  fallbackSection: string
+): { section: string; unit: string } {
+  const trimmed = (rawUnit ?? '').trim();
+  if (trimmed.includes('|')) {
+    const [left, ...rest] = trimmed.split('|');
+    return {
+      section: left.trim() || fallbackSection || NO_SECTION_LABEL,
+      unit: rest.join('|').trim() || NO_UNIT_LABEL,
+    };
+  }
+  return {
+    section: (fallbackSection ?? '').trim() || NO_SECTION_LABEL,
+    unit: trimmed || NO_UNIT_LABEL,
+  };
+}
 
 function questionSignature(q: Pick<Question, 'type' | 'text'>): string {
   return `${q.type}::${normalizeArabicForCompare(q.text)}`;
@@ -127,7 +149,7 @@ export function HomeworkBuilder({
     editingHomework?.questions ?? initialDraft?.questions ?? []
   );
 
-  // Build unified bank list without deleting any legacy questions (missing lessons go under "بدون درس محدد")
+  // Build unified bank list with every field cleanly separated (no merged unit strings!)
   const allBankItems = useMemo<UnifiedBankItem[]>(() => {
     const bankById = new Map<string, QuestionBank>();
     for (const b of questionBanks) {
@@ -141,10 +163,10 @@ export function HomeworkBuilder({
           : item.type === 'mcq'
           ? 'mcq'
           : 'short_answer';
-      const semShort = item.semester === 1 ? 'ف١' : 'ف٢';
-      const subjValue = (item.subject ?? '').trim() || 'عام';
-      const rawUnit = (item.unit ?? '').trim() || NO_UNIT_LABEL;
-      const unitValue = `${rawUnit} — ${GRADE_LABELS[item.grade]} (${semShort})`;
+      const gradeLabel = GRADE_LABELS[item.grade];
+      const semesterLabel = SEMESTER_LABELS[item.semester];
+      const subjValue = (item.subject ?? '').trim() || NO_SECTION_LABEL;
+      const { section, unit } = splitSectionAndUnit(item.unit, NO_SECTION_LABEL);
       const lessonValue = (item.lesson ?? '').trim() || NO_LESSON_LABEL;
       const opts =
         mappedType === 'true_false'
@@ -157,12 +179,24 @@ export function HomeworkBuilder({
           ? Math.max(0, item.answer)
           : 0;
       const searchBlob = normalizeArabicForCompare(
-        [item.question, subjValue, unitValue, lessonValue, ...opts].join(' ')
+        [
+          item.question,
+          gradeLabel,
+          semesterLabel,
+          subjValue,
+          section,
+          unit,
+          lessonValue,
+          ...opts,
+        ].join(' ')
       );
       return {
         key: `curr_${idx}`,
+        grade: gradeLabel,
+        semester: semesterLabel,
         subject: subjValue,
-        unit: unitValue,
+        section,
+        unit,
         lesson: lessonValue,
         type: mappedType,
         text: item.question,
@@ -175,19 +209,25 @@ export function HomeworkBuilder({
 
     const customItems: UnifiedBankItem[] = bankQuestions.map((bq) => {
       const parent = bankById.get(bq.bankId);
+      const gradeLabel = (parent?.grade ?? '').trim() || GRADE_LABELS['1m'];
+      const semesterLabel =
+        (parent?.semester ?? '').trim() || SEMESTER_LABELS[1];
       const subjValue = (
         bq.subject ||
         parent?.subject ||
         bq.section ||
-        'عام'
+        NO_SECTION_LABEL
       ).trim();
-      const unitValue = (bq.unit ?? '').trim() || NO_UNIT_LABEL;
+      const { section, unit } = splitSectionAndUnit(bq.unit, bq.section);
       const lessonValue = (bq.lesson ?? '').trim() || NO_LESSON_LABEL;
       const searchBlob = normalizeArabicForCompare(
         [
           bq.text,
+          gradeLabel,
+          semesterLabel,
           subjValue,
-          unitValue,
+          section,
+          unit,
           lessonValue,
           ...(bq.options ?? []),
           bq.answerText ?? '',
@@ -195,8 +235,11 @@ export function HomeworkBuilder({
       );
       return {
         key: `custom_${bq.id}`,
+        grade: gradeLabel,
+        semester: semesterLabel,
         subject: subjValue,
-        unit: unitValue,
+        section,
+        unit,
         lesson: lessonValue,
         type: bq.type,
         text: bq.text,
@@ -217,8 +260,11 @@ export function HomeworkBuilder({
     return [...curriculumItems, ...customItems];
   }, [bankQuestions, questionBanks]);
 
-  // Strict sequential state: المادة -> الوحدة -> الدرس -> عرض الأسئلة
+  // Independent sequential cascading filters: الصف -> الفصل -> المادة -> القسم -> الوحدة -> الدرس
+  const [selectedGrade, setSelectedGrade] = useState<string>('');
+  const [selectedSemester, setSelectedSemester] = useState<string>('');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
+  const [selectedSection, setSelectedSection] = useState<string>('');
   const [selectedUnit, setSelectedUnit] = useState<string>('');
   const [selectedLesson, setSelectedLesson] = useState<string>('');
   const [filterType, setFilterType] = useState<'all' | QuestionType>('all');
@@ -228,6 +274,7 @@ export function HomeworkBuilder({
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [unlockModalFields, setUnlockModalFields] = useState(false);
   const [modalSubject, setModalSubject] = useState('');
+  const [modalSection, setModalSection] = useState('');
   const [modalUnit, setModalUnit] = useState('');
   const [modalLesson, setModalLesson] = useState('');
   const [modalType, setModalType] = useState<QuestionType>('mcq');
@@ -238,34 +285,125 @@ export function HomeworkBuilder({
   const [modalExplanation, setModalExplanation] = useState('');
   const [modalError, setModalError] = useState('');
 
-  // 1) Available subjects from the bank
-  const availableSubjects = useMemo(() => {
+  // 1) Available grades
+  const availableGrades = useMemo(() => {
+    const order = [GRADE_LABELS['1m'], GRADE_LABELS['2m'], GRADE_LABELS['3m']];
     const set = new Set<string>();
     for (const item of allBankItems) {
-      if (item.subject) set.add(item.subject);
+      if (item.grade) set.add(item.grade);
     }
-    return Array.from(set);
+    return Array.from(set).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b, 'ar');
+    });
   }, [allBankItems]);
 
-  // 2) Units belonging ONLY to selectedSubject
-  const availableUnits = useMemo(() => {
-    if (!selectedSubject) return [];
+  // 2) Semesters for selectedGrade
+  const availableSemesters = useMemo(() => {
+    if (!selectedGrade) return [];
+    const order = [SEMESTER_LABELS[1], SEMESTER_LABELS[2]];
     const set = new Set<string>();
     for (const item of allBankItems) {
-      if (item.subject === selectedSubject) {
+      if (item.grade === selectedGrade && item.semester) {
+        set.add(item.semester);
+      }
+    }
+    return Array.from(set).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      return a.localeCompare(b, 'ar');
+    });
+  }, [allBankItems, selectedGrade]);
+
+  // 3) Subjects for selectedGrade + selectedSemester
+  const availableSubjects = useMemo(() => {
+    if (!selectedGrade || !selectedSemester) return [];
+    const set = new Set<string>();
+    for (const item of allBankItems) {
+      if (
+        item.grade === selectedGrade &&
+        item.semester === selectedSemester &&
+        item.subject
+      ) {
+        set.add(item.subject);
+      }
+    }
+    return Array.from(set);
+  }, [allBankItems, selectedGrade, selectedSemester]);
+
+  // 4) Sections (e.g. التوحيد / التفسير / الحديث / الفقه) for selectedGrade + selectedSemester + selectedSubject
+  const availableSections = useMemo(() => {
+    if (!selectedGrade || !selectedSemester || !selectedSubject) return [];
+    const set = new Set<string>();
+    for (const item of allBankItems) {
+      if (
+        item.grade === selectedGrade &&
+        item.semester === selectedSemester &&
+        item.subject === selectedSubject &&
+        item.section
+      ) {
+        set.add(item.section);
+      }
+    }
+    return Array.from(set);
+  }, [allBankItems, selectedGrade, selectedSemester, selectedSubject]);
+
+  // 5) Clean Units ONLY (no branch prefix, no grade suffix, no semester suffix!)
+  const availableUnits = useMemo(() => {
+    if (
+      !selectedGrade ||
+      !selectedSemester ||
+      !selectedSubject ||
+      !selectedSection
+    ) {
+      return [];
+    }
+    const set = new Set<string>();
+    for (const item of allBankItems) {
+      if (
+        item.grade === selectedGrade &&
+        item.semester === selectedSemester &&
+        item.subject === selectedSubject &&
+        item.section === selectedSection
+      ) {
         set.add(item.unit);
       }
     }
     return Array.from(set);
-  }, [allBankItems, selectedSubject]);
+  }, [
+    allBankItems,
+    selectedGrade,
+    selectedSemester,
+    selectedSubject,
+    selectedSection,
+  ]);
 
-  // 3) Lessons belonging ONLY to selectedSubject + selectedUnit (including "بدون درس محدد" if present)
+  // 6) Clean Lessons ONLY (legacy missing lessons grouped under "بدون درس محدد")
   const availableLessons = useMemo(() => {
-    if (!selectedSubject || !selectedUnit) return [];
+    if (
+      !selectedGrade ||
+      !selectedSemester ||
+      !selectedSubject ||
+      !selectedSection ||
+      !selectedUnit
+    ) {
+      return [];
+    }
     const set = new Set<string>();
     let hasNoLesson = false;
     for (const item of allBankItems) {
-      if (item.subject === selectedSubject && item.unit === selectedUnit) {
+      if (
+        item.grade === selectedGrade &&
+        item.semester === selectedSemester &&
+        item.subject === selectedSubject &&
+        item.section === selectedSection &&
+        item.unit === selectedUnit
+      ) {
         if (item.lesson === NO_LESSON_LABEL) {
           hasNoLesson = true;
         } else {
@@ -276,20 +414,46 @@ export function HomeworkBuilder({
     const ordered = Array.from(set);
     if (hasNoLesson) ordered.push(NO_LESSON_LABEL);
     return ordered;
-  }, [allBankItems, selectedSubject, selectedUnit]);
+  }, [
+    allBankItems,
+    selectedGrade,
+    selectedSemester,
+    selectedSubject,
+    selectedSection,
+    selectedUnit,
+  ]);
 
-  // 4) Questions for the EXACT selected lesson ONLY (never rendered until selectedLesson is chosen)
+  // Questions ONLY for the exact selected lesson
   const lessonAllQuestions = useMemo(() => {
-    if (!selectedSubject || !selectedUnit || !selectedLesson) return [];
+    if (
+      !selectedGrade ||
+      !selectedSemester ||
+      !selectedSubject ||
+      !selectedSection ||
+      !selectedUnit ||
+      !selectedLesson
+    ) {
+      return [];
+    }
     return allBankItems.filter(
       (item) =>
+        item.grade === selectedGrade &&
+        item.semester === selectedSemester &&
         item.subject === selectedSubject &&
+        item.section === selectedSection &&
         item.unit === selectedUnit &&
         item.lesson === selectedLesson
     );
-  }, [allBankItems, selectedSubject, selectedUnit, selectedLesson]);
+  }, [
+    allBankItems,
+    selectedGrade,
+    selectedSemester,
+    selectedSubject,
+    selectedSection,
+    selectedUnit,
+    selectedLesson,
+  ]);
 
-  // Narrow within the selected lesson by type & search text
   const visibleLessonQuestions = useMemo(() => {
     if (!selectedLesson) return [];
     const normQuery = normalizeArabicForCompare(searchQuery);
@@ -300,7 +464,6 @@ export function HomeworkBuilder({
     });
   }, [lessonAllQuestions, selectedLesson, filterType, searchQuery]);
 
-  // Fast checkbox lookup
   const selectedSignatures = useMemo(() => {
     const set = new Set<string>();
     for (const q of questions) {
@@ -309,7 +472,6 @@ export function HomeworkBuilder({
     return set;
   }, [questions]);
 
-  // Count of selected questions belonging to the currently chosen lesson
   const selectedFromLessonCount = useMemo(() => {
     if (!selectedLesson) return 0;
     const lessonSigs = new Set(
@@ -320,30 +482,65 @@ export function HomeworkBuilder({
     return questions.filter((q) => lessonSigs.has(questionSignature(q))).length;
   }, [selectedLesson, lessonAllQuestions, questions]);
 
-  // Handlers enforcing strict cascading resets
-  const handleSubjectChange = (nextSubject: string) => {
-    setSelectedSubject(nextSubject);
-    setSelectedUnit('');
-    setSelectedLesson('');
+  // Strict cascading change handlers (every parent change clears children & selected questions)
+  const resetAfter = (
+    level: 'grade' | 'semester' | 'subject' | 'section' | 'unit' | 'lesson'
+  ) => {
+    if (level === 'grade') {
+      setSelectedSemester('');
+      setSelectedSubject('');
+      setSelectedSection('');
+      setSelectedUnit('');
+      setSelectedLesson('');
+    } else if (level === 'semester') {
+      setSelectedSubject('');
+      setSelectedSection('');
+      setSelectedUnit('');
+      setSelectedLesson('');
+    } else if (level === 'subject') {
+      setSelectedSection('');
+      setSelectedUnit('');
+      setSelectedLesson('');
+    } else if (level === 'section') {
+      setSelectedUnit('');
+      setSelectedLesson('');
+    } else if (level === 'unit') {
+      setSelectedLesson('');
+    }
     setFilterType('all');
     setSearchQuery('');
     setQuestions([]);
-    if (nextSubject) setSubject(nextSubject);
   };
 
-  const handleUnitChange = (nextUnit: string) => {
-    setSelectedUnit(nextUnit);
-    setSelectedLesson('');
-    setFilterType('all');
-    setSearchQuery('');
-    setQuestions([]);
+  const handleGradeChange = (val: string) => {
+    setSelectedGrade(val);
+    resetAfter('grade');
   };
 
-  const handleLessonChange = (nextLesson: string) => {
-    setSelectedLesson(nextLesson);
-    setFilterType('all');
-    setSearchQuery('');
-    setQuestions([]);
+  const handleSemesterChange = (val: string) => {
+    setSelectedSemester(val);
+    resetAfter('semester');
+  };
+
+  const handleSubjectChange = (val: string) => {
+    setSelectedSubject(val);
+    resetAfter('subject');
+    if (val) setSubject(val);
+  };
+
+  const handleSectionChange = (val: string) => {
+    setSelectedSection(val);
+    resetAfter('section');
+  };
+
+  const handleUnitChange = (val: string) => {
+    setSelectedUnit(val);
+    resetAfter('unit');
+  };
+
+  const handleLessonChange = (val: string) => {
+    setSelectedLesson(val);
+    resetAfter('lesson');
   };
 
   const toHomeworkQuestion = (item: UnifiedBankItem): Question => {
@@ -420,9 +617,9 @@ export function HomeworkBuilder({
     setQuestions((prev) => prev.filter((q) => q.id !== id));
   };
 
-  // Open modal with pre-filled & locked المادة / الوحدة / الدرس
   const openAddBankQuestionModal = () => {
     setModalSubject(selectedSubject);
+    setModalSection(selectedSection);
     setModalUnit(selectedUnit);
     setModalLesson(selectedLesson);
     setUnlockModalFields(false);
@@ -441,6 +638,7 @@ export function HomeworkBuilder({
     setModalError('');
 
     const cleanSubject = modalSubject.trim();
+    const cleanSection = modalSection.trim() || NO_SECTION_LABEL;
     const cleanUnit = modalUnit.trim();
     const cleanLesson = modalLesson.trim();
     const cleanText = modalText.trim();
@@ -477,7 +675,7 @@ export function HomeworkBuilder({
       id: createId('bq'),
       bankId: defaultBankId,
       subject: cleanSubject,
-      section: cleanSubject,
+      section: cleanSection,
       unit: cleanUnit,
       lesson: cleanLesson,
       type: modalType,
@@ -501,8 +699,8 @@ export function HomeworkBuilder({
 
     onAddBankQuestion?.(newBankQ);
 
-    // Ensure sequential dropdowns match saved question and auto-select it for homework
     if (cleanSubject !== selectedSubject) setSelectedSubject(cleanSubject);
+    if (cleanSection !== selectedSection) setSelectedSection(cleanSection);
     if (cleanUnit !== selectedUnit) setSelectedUnit(cleanUnit);
     if (cleanLesson !== selectedLesson) setSelectedLesson(cleanLesson);
 
@@ -535,7 +733,7 @@ export function HomeworkBuilder({
       return;
     }
     if (!editingHomework && !selectedLesson) {
-      onNotify('يرجى اختيار المادة ثم الوحدة ثم الدرس أولاً.', 'error');
+      onNotify('يرجى استكمال اختيار الصف والفصل والمادة والقسم والوحدة والدرس.', 'error');
       return;
     }
     if (questions.length === 0) {
@@ -560,7 +758,8 @@ export function HomeworkBuilder({
       id: editingHomework?.id ?? createId('hw'),
       classId,
       title: title.trim(),
-      subject: subject.trim() || selectedSubject || '',
+      subject:
+        subject.trim() || selectedSection || selectedSubject || '',
       startAt: startIso,
       deadlineAt: endIso,
       performanceGrade: Math.max(
@@ -605,6 +804,18 @@ export function HomeworkBuilder({
 
     onSave(hw);
   };
+
+  const nextPromptMessage = !selectedGrade
+    ? 'اختر الصف أولاً لعرض الفصول الدراسية المتاحة.'
+    : !selectedSemester
+    ? 'اختر الفصل الدراسي لعرض المواد.'
+    : !selectedSubject
+    ? 'اختر المادة لعرض الأقسام.'
+    : !selectedSection
+    ? 'اختر القسم (مثل: التوحيد / التفسير / الحديث / الفقه) لعرض الوحدات.'
+    : !selectedUnit
+    ? 'اختر الوحدة لعرض دروسها.'
+    : 'اختر الدرس لعرض أسئلة هذا الدرس فقط.';
 
   return (
     <div dir="rtl" className="space-y-6 pb-28 sm:pb-12">
@@ -719,7 +930,7 @@ export function HomeworkBuilder({
         </div>
       </section>
 
-      {/* Single Sequential Question Bank Section: المادة -> الوحدة -> الدرس -> عرض الأسئلة */}
+      {/* Single Question Bank Section with 6 Separate Independent Filters */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -733,23 +944,75 @@ export function HomeworkBuilder({
           </span>
         </div>
 
-        {/* Strict 3-step sequential dropdowns */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-2xl bg-slate-50 border border-slate-200 p-4">
-          {/* Step 1: المادة */}
+        {/* 6 Independent Filter Dropdowns (Zero merged strings!) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 rounded-2xl bg-slate-50 border border-slate-200 p-4">
+          {/* 1. الصف */}
+          <div>
+            <label
+              htmlFor="hw-bank-grade"
+              className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
+            >
+              ١. الصف <span className="text-red-600">*</span>
+            </label>
+            <select
+              id="hw-bank-grade"
+              value={selectedGrade}
+              onChange={(e) => handleGradeChange(e.target.value)}
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+            >
+              <option value="">اختر الصف...</option>
+              {availableGrades.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 2. الفصل الدراسي */}
+          <div>
+            <label
+              htmlFor="hw-bank-semester"
+              className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
+            >
+              ٢. الفصل الدراسي <span className="text-red-600">*</span>
+            </label>
+            <select
+              id="hw-bank-semester"
+              value={selectedSemester}
+              disabled={!selectedGrade}
+              onChange={(e) => handleSemesterChange(e.target.value)}
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+            >
+              <option value="">
+                {selectedGrade ? 'اختر الفصل الدراسي...' : 'اختر الصف أولاً'}
+              </option>
+              {availableSemesters.map((sem) => (
+                <option key={sem} value={sem}>
+                  {sem}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 3. المادة */}
           <div>
             <label
               htmlFor="hw-bank-subject"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ١. المادة <span className="text-red-600">*</span>
+              ٣. المادة <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-subject"
               value={selectedSubject}
+              disabled={!selectedSemester}
               onChange={(e) => handleSubjectChange(e.target.value)}
-              className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm sm:text-base font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
             >
-              <option value="">اختر المادة...</option>
+              <option value="">
+                {selectedSemester ? 'اختر المادة...' : 'اختر الفصل أولاً'}
+              </option>
               {availableSubjects.map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -758,23 +1021,49 @@ export function HomeworkBuilder({
             </select>
           </div>
 
-          {/* Step 2: الوحدة */}
+          {/* 4. القسم */}
+          <div>
+            <label
+              htmlFor="hw-bank-section"
+              className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
+            >
+              ٤. القسم <span className="text-red-600">*</span>
+            </label>
+            <select
+              id="hw-bank-section"
+              value={selectedSection}
+              disabled={!selectedSubject}
+              onChange={(e) => handleSectionChange(e.target.value)}
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+            >
+              <option value="">
+                {selectedSubject ? 'اختر القسم...' : 'اختر المادة أولاً'}
+              </option>
+              {availableSections.map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 5. الوحدة (Clean name only!) */}
           <div>
             <label
               htmlFor="hw-bank-unit"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ٢. الوحدة <span className="text-red-600">*</span>
+              ٥. الوحدة <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-unit"
               value={selectedUnit}
-              disabled={!selectedSubject}
+              disabled={!selectedSection}
               onChange={(e) => handleUnitChange(e.target.value)}
-              className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm sm:text-base font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
             >
               <option value="">
-                {selectedSubject ? 'اختر الوحدة...' : 'اختر المادة أولاً'}
+                {selectedSection ? 'اختر الوحدة...' : 'اختر القسم أولاً'}
               </option>
               {availableUnits.map((u) => (
                 <option key={u} value={u}>
@@ -784,20 +1073,20 @@ export function HomeworkBuilder({
             </select>
           </div>
 
-          {/* Step 3: الدرس */}
+          {/* 6. الدرس (Clean name only!) */}
           <div>
             <label
               htmlFor="hw-bank-lesson"
               className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
             >
-              ٣. الدرس <span className="text-red-600">*</span>
+              ٦. الدرس <span className="text-red-600">*</span>
             </label>
             <select
               id="hw-bank-lesson"
               value={selectedLesson}
               disabled={!selectedUnit}
               onChange={(e) => handleLessonChange(e.target.value)}
-              className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm sm:text-base font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
             >
               <option value="">
                 {selectedUnit ? 'اختر الدرس...' : 'اختر الوحدة أولاً'}
@@ -815,11 +1104,7 @@ export function HomeworkBuilder({
         {!selectedLesson ? (
           <div className="rounded-2xl border border-dashed border-blue-200 bg-blue-50/40 px-6 py-10 text-center space-y-2">
             <p className="text-base font-bold text-blue-900">
-              {!selectedSubject
-                ? 'ابدأ باختيار المادة، ثم الوحدة، ثم الدرس لعرض الأسئلة.'
-                : !selectedUnit
-                ? 'اختر الوحدة الآن لعرض الدروس المتاحة.'
-                : 'اختر الدرس الآن لعرض أسئلة هذا الدرس فقط.'}
+              {nextPromptMessage}
             </p>
             <p className="text-sm text-slate-600">
               يتم إنشاء الواجب من درس واحد محدد فقط.
@@ -889,10 +1174,12 @@ export function HomeworkBuilder({
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-slate-700 px-1">
               <span>
-                الدرس: <strong className="text-slate-900">{selectedLesson}</strong>
+                {selectedSection} · {selectedUnit} ·{' '}
+                <strong className="text-slate-900">{selectedLesson}</strong>
               </span>
               <span className="tabular-nums text-slate-600">
-                المعروض: {toAr(visibleLessonQuestions.length)} · المحدد: {toAr(selectedFromLessonCount)}
+                المعروض: {toAr(visibleLessonQuestions.length)} · المحدد:{' '}
+                {toAr(selectedFromLessonCount)}
               </span>
             </div>
 
@@ -1086,7 +1373,7 @@ export function HomeworkBuilder({
         </div>
       </div>
 
-      {/* Add New Bank Question Modal (3 mandatory sequential fields: المادة -> الوحدة -> الدرس, locked by default) */}
+      {/* Add New Bank Question Modal (clean separate fields, locked by default) */}
       {addModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 no-print"
@@ -1117,7 +1404,6 @@ export function HomeworkBuilder({
               onSubmit={handleSaveNewBankQuestion}
               className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-4"
             >
-              {/* Locked / Unlockable sequential fields: المادة -> الوحدة -> الدرس */}
               <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-sm font-bold text-blue-900">
@@ -1137,7 +1423,7 @@ export function HomeworkBuilder({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       ١. المادة <span className="text-red-600">*</span>
@@ -1149,6 +1435,7 @@ export function HomeworkBuilder({
                       value={modalSubject}
                       onChange={(e) => {
                         setModalSubject(e.target.value);
+                        setModalSection('');
                         setModalUnit('');
                         setModalLesson('');
                       }}
@@ -1157,7 +1444,24 @@ export function HomeworkBuilder({
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      ٢. الوحدة <span className="text-red-600">*</span>
+                      ٢. القسم
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!unlockModalFields || !modalSubject.trim()}
+                      value={modalSection}
+                      onChange={(e) => {
+                        setModalSection(e.target.value);
+                        setModalUnit('');
+                        setModalLesson('');
+                      }}
+                      placeholder="مثال: التوحيد"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-600 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      ٣. الوحدة <span className="text-red-600">*</span>
                     </label>
                     <input
                       type="text"
@@ -1168,13 +1472,15 @@ export function HomeworkBuilder({
                         setModalUnit(e.target.value);
                         setModalLesson('');
                       }}
-                      placeholder={modalSubject.trim() ? 'اسم الوحدة' : 'اختر المادة أولاً'}
+                      placeholder={
+                        modalSubject.trim() ? 'اسم الوحدة' : 'اختر المادة أولاً'
+                      }
                       className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-600 focus:border-blue-600 focus:outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      ٣. الدرس <span className="text-red-600">*</span>
+                      ٤. الدرس <span className="text-red-600">*</span>
                     </label>
                     <input
                       type="text"
@@ -1182,7 +1488,9 @@ export function HomeworkBuilder({
                       disabled={!unlockModalFields || !modalUnit.trim()}
                       value={modalLesson}
                       onChange={(e) => setModalLesson(e.target.value)}
-                      placeholder={modalUnit.trim() ? 'اسم الدرس' : 'اختر الوحدة أولاً'}
+                      placeholder={
+                        modalUnit.trim() ? 'اسم الدرس' : 'اختر الوحدة أولاً'
+                      }
                       className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-600 focus:border-blue-600 focus:outline-none"
                     />
                   </div>

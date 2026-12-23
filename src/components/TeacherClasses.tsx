@@ -93,7 +93,7 @@ export function TeacherClasses({
   };
 
   const handleShareCode = async (cls: Classroom) => {
-    const text = `رمز الدخول إلى فصل ${cls.name} في تطبيق الواجب المنزلي هو: ${cls.code}`;
+    const text = `رمز الدخول إلى فصل ${cls.name} في المنصة الذكية للواجبات المنزلية هو: ${cls.code}`;
     if (navigator.share) {
       try {
         await navigator.share({ title: `رمز فصل ${cls.name}`, text });

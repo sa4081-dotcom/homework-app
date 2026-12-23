@@ -1,5 +1,5 @@
 export type CurriculumStage = 'primary' | 'middle';
-export type CurriculumGrade = '3ib' | '1m' | '2m' | '3m';
+export type CurriculumGrade = '3ib' | '4ib' | '5ib' | '6ib' | '1m' | '2m' | '3m';
 export type CurriculumSemester = 1 | 2;
 export type CurriculumBankQuestionType = 'mcq' | 'tf' | 'essay' | 'scenario';
 
@@ -19,8 +19,8 @@ export interface CurriculumBankItem {
   summary?: string;     // ملخص الفوائد
   type: CurriculumBankQuestionType;
   question: string;
-  options: string[];    // 4 options for mcq, ['صح', 'خطأ'] for tf, [] for essay/scenario
-  answer: number;       // 0-3 for mcq, 0=صح / 1=خطأ for tf, -1 for essay/scenario
+  options: string[];    // 4 options for mcq, ['صح', 'خطأ'] or ['True', 'False'] for tf, [] for essay/scenario
+  answer: number;       // 0-3 for mcq, 0=صح/True / 1=خطأ/False for tf, -1 for essay/scenario
   answer_text?: string; // optional answer key text
 }
 
@@ -31,6 +31,9 @@ export const STAGE_LABELS: Record<CurriculumStage, string> = {
 
 export const GRADE_STAGE: Record<CurriculumGrade, CurriculumStage> = {
   '3ib': 'primary',
+  '4ib': 'primary',
+  '5ib': 'primary',
+  '6ib': 'primary',
   '1m': 'middle',
   '2m': 'middle',
   '3m': 'middle',
@@ -46,6 +49,9 @@ export function getItemStage(item: Pick<CurriculumBankItem, 'stage' | 'grade'>):
 
 export const GRADE_LABELS: Record<CurriculumGrade, string> = {
   '3ib': 'الثالث الابتدائي',
+  '4ib': 'الرابع الابتدائي',
+  '5ib': 'الخامس الابتدائي',
+  '6ib': 'السادس الابتدائي',
   '1m': 'الأول المتوسط',
   '2m': 'الثاني المتوسط',
   '3m': 'الثالث المتوسط',

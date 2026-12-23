@@ -457,6 +457,9 @@ export function ReviewCompetitions({
                   >
                     <optgroup label={STAGE_LABELS.primary}>
                       <option value="3ib">{GRADE_LABELS['3ib']}</option>
+                      <option value="4ib">{GRADE_LABELS['4ib']}</option>
+                      <option value="5ib">{GRADE_LABELS['5ib']}</option>
+                      <option value="6ib">{GRADE_LABELS['6ib']}</option>
                     </optgroup>
                     <optgroup label={STAGE_LABELS.middle}>
                       <option value="1m">{GRADE_LABELS['1m']}</option>
@@ -676,7 +679,10 @@ export function ReviewCompetitions({
               {/* Options */}
               {currentQuestion.type === 'tf' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {['صح', 'خطأ'].map((label, optIdx) => {
+                  {(currentQuestion.options.length === 2
+                    ? currentQuestion.options
+                    : ['صح', 'خطأ']
+                  ).map((label, optIdx) => {
                     const isCorrectOpt = optIdx === currentQuestion.answer;
                     const isChosen = optIdx === chosenIndex;
                     let cls =

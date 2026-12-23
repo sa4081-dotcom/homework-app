@@ -67,7 +67,10 @@ function bankItemToHomeworkQuestion(item: CurriculumBankItem): Question {
       id: createId('q'),
       type: 'true_false',
       text: item.question,
-      options: ['صح', 'خطأ'],
+      options:
+        item.options && item.options.length === 2
+          ? [...item.options]
+          : ['صح', 'خطأ'],
       correctIndex: item.answer === 1 ? 1 : 0,
       ...(item.answer_text ? { explanation: item.answer_text } : {}),
       source: 'bank',
@@ -866,7 +869,10 @@ export function CurriculumBankView({
                   {/* True / False pills */}
                   {item.type === 'tf' && (
                     <div className="flex flex-wrap items-center gap-2">
-                      {['صح', 'خطأ'].map((label, optIdx) => {
+                      {(item.options && item.options.length === 2
+                        ? item.options
+                        : ['صح', 'خطأ']
+                      ).map((label, optIdx) => {
                         const isCorrect = optIdx === item.answer;
                         return (
                           <span

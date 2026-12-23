@@ -45,6 +45,30 @@ import { MATH_3IB_F1_AR } from './math_3ib_f1_ar';
 import { MATH_3IB_F2_AR } from './math_3ib_f2_ar';
 import { LUGHATI_3IB_F1_AR } from './lughati_3ib_f1_ar';
 import { LUGHATI_3IB_F2_AR } from './lughati_3ib_f2_ar';
+import { MATH_4IB_F1_AR } from './math_4ib_f1_ar';
+import { MATH_4IB_F2_AR } from './math_4ib_f2_ar';
+import { MATH_5IB_F1_AR } from './math_5ib_f1_ar';
+import { MATH_5IB_F2_AR } from './math_5ib_f2_ar';
+import { MATH_6IB_F1_AR } from './math_6ib_f1_ar';
+import { MATH_6IB_F2_AR } from './math_6ib_f2_ar';
+import { SCIENCE_4IB_F1_AR } from './science_4ib_f1_ar';
+import { SCIENCE_4IB_F2_AR } from './science_4ib_f2_ar';
+import { SCIENCE_5IB_F1_AR } from './science_5ib_f1_ar';
+import { SCIENCE_5IB_F2_AR } from './science_5ib_f2_ar';
+import { SCIENCE_6IB_F1_AR } from './science_6ib_f1_ar';
+import { SCIENCE_6IB_F2_AR } from './science_6ib_f2_ar';
+import { LUGHATI_4IB_F1_AR } from './lughati_4ib_f1_ar';
+import { LUGHATI_4IB_F2_AR } from './lughati_4ib_f2_ar';
+import { LUGHATI_5IB_F1_AR } from './lughati_5ib_f1_ar';
+import { LUGHATI_5IB_F2_AR } from './lughati_5ib_f2_ar';
+import { LUGHATI_6IB_F1_AR } from './lughati_6ib_f1_ar';
+import { LUGHATI_6IB_F2_AR } from './lughati_6ib_f2_ar';
+import { ENGLISH_4IB_F1_EN } from './english_4ib_f1_en';
+import { ENGLISH_4IB_F2_EN } from './english_4ib_f2_en';
+import { ENGLISH_5IB_F1_EN } from './english_5ib_f1_en';
+import { ENGLISH_5IB_F2_EN } from './english_5ib_f2_en';
+import { ENGLISH_6IB_F1_EN } from './english_6ib_f1_en';
+import { ENGLISH_6IB_F2_EN } from './english_6ib_f2_en';
 
 /**
  * Single JS array BANK built strictly from the attached files:
@@ -59,7 +83,12 @@ import { LUGHATI_3IB_F2_AR } from './lughati_3ib_f2_ar';
  * Primary School (المرحلة الابتدائية — 3ib):
  * - Math / الرياضيات (2 files): 100 lessons, 2,200 questions (MCQ & True/False only)
  * - Lughati / لغتي (2 files): 100 lessons, 2,200 questions (MCQ & True/False only)
- * Grand Total: 1,604 lessons, 14,228 questions.
+ * Primary School (المرحلة الابتدائية — 4ib, 5ib, 6ib):
+ * - Math / الرياضيات (6 files): 300 lessons, 6,600 questions (MCQ & True/False only)
+ * - Science / العلوم (6 files): 300 lessons, 6,600 questions (MCQ & True/False only)
+ * - Lughati / لغتي (6 files): 300 lessons, 6,600 questions (MCQ & True/False only)
+ * - English (6 files): 300 lessons, 6,600 questions (MCQ & True/False only)
+ * Grand Total: 2,804 lessons, 40,628 questions.
  */
 export const BANK: CurriculumBankItem[] = [
   ...ISLAMIC_1M_F1_MCQ_TF,
@@ -108,6 +137,30 @@ export const BANK: CurriculumBankItem[] = [
   ...MATH_3IB_F2_AR,
   ...LUGHATI_3IB_F1_AR,
   ...LUGHATI_3IB_F2_AR,
+  ...MATH_4IB_F1_AR,
+  ...MATH_4IB_F2_AR,
+  ...MATH_5IB_F1_AR,
+  ...MATH_5IB_F2_AR,
+  ...MATH_6IB_F1_AR,
+  ...MATH_6IB_F2_AR,
+  ...SCIENCE_4IB_F1_AR,
+  ...SCIENCE_4IB_F2_AR,
+  ...SCIENCE_5IB_F1_AR,
+  ...SCIENCE_5IB_F2_AR,
+  ...SCIENCE_6IB_F1_AR,
+  ...SCIENCE_6IB_F2_AR,
+  ...LUGHATI_4IB_F1_AR,
+  ...LUGHATI_4IB_F2_AR,
+  ...LUGHATI_5IB_F1_AR,
+  ...LUGHATI_5IB_F2_AR,
+  ...LUGHATI_6IB_F1_AR,
+  ...LUGHATI_6IB_F2_AR,
+  ...ENGLISH_4IB_F1_EN,
+  ...ENGLISH_4IB_F2_EN,
+  ...ENGLISH_5IB_F1_EN,
+  ...ENGLISH_5IB_F2_EN,
+  ...ENGLISH_6IB_F1_EN,
+  ...ENGLISH_6IB_F2_EN,
 ];
 
 export * from './types';
@@ -157,4 +210,29 @@ export { MATH_3IB_F1_AR } from './math_3ib_f1_ar';
 export { MATH_3IB_F2_AR } from './math_3ib_f2_ar';
 export { LUGHATI_3IB_F1_AR } from './lughati_3ib_f1_ar';
 export { LUGHATI_3IB_F2_AR } from './lughati_3ib_f2_ar';
+export { MATH_4IB_F1_AR } from './math_4ib_f1_ar';
+export { MATH_4IB_F2_AR } from './math_4ib_f2_ar';
+export { MATH_5IB_F1_AR } from './math_5ib_f1_ar';
+export { MATH_5IB_F2_AR } from './math_5ib_f2_ar';
+export { MATH_6IB_F1_AR } from './math_6ib_f1_ar';
+export { MATH_6IB_F2_AR } from './math_6ib_f2_ar';
+export { SCIENCE_4IB_F1_AR } from './science_4ib_f1_ar';
+export { SCIENCE_4IB_F2_AR } from './science_4ib_f2_ar';
+export { SCIENCE_5IB_F1_AR } from './science_5ib_f1_ar';
+export { SCIENCE_5IB_F2_AR } from './science_5ib_f2_ar';
+export { SCIENCE_6IB_F1_AR } from './science_6ib_f1_ar';
+export { SCIENCE_6IB_F2_AR } from './science_6ib_f2_ar';
+export { LUGHATI_4IB_F1_AR } from './lughati_4ib_f1_ar';
+export { LUGHATI_4IB_F2_AR } from './lughati_4ib_f2_ar';
+export { LUGHATI_5IB_F1_AR } from './lughati_5ib_f1_ar';
+export { LUGHATI_5IB_F2_AR } from './lughati_5ib_f2_ar';
+export { LUGHATI_6IB_F1_AR } from './lughati_6ib_f1_ar';
+export { LUGHATI_6IB_F2_AR } from './lughati_6ib_f2_ar';
+export { ENGLISH_4IB_F1_EN } from './english_4ib_f1_en';
+export { ENGLISH_4IB_F2_EN } from './english_4ib_f2_en';
+export { ENGLISH_5IB_F1_EN } from './english_5ib_f1_en';
+export { ENGLISH_5IB_F2_EN } from './english_5ib_f2_en';
+export { ENGLISH_6IB_F1_EN } from './english_6ib_f1_en';
+export { ENGLISH_6IB_F2_EN } from './english_6ib_f2_en';
+
 

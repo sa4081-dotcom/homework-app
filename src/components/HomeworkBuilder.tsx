@@ -172,7 +172,9 @@ export function HomeworkBuilder({
       const lessonValue = (item.lesson ?? '').trim() || NO_LESSON_LABEL;
       const opts =
         mappedType === 'true_false'
-          ? ['صح', 'خطأ']
+          ? item.options && item.options.length === 2
+            ? [...item.options]
+            : ['صح', 'خطأ']
           : mappedType === 'mcq'
           ? item.options
           : [];
@@ -315,6 +317,9 @@ export function HomeworkBuilder({
     if (!selectedStage) return [];
     const order = [
       GRADE_LABELS['3ib'],
+      GRADE_LABELS['4ib'],
+      GRADE_LABELS['5ib'],
+      GRADE_LABELS['6ib'],
       GRADE_LABELS['1m'],
       GRADE_LABELS['2m'],
       GRADE_LABELS['3m'],
@@ -640,7 +645,9 @@ export function HomeworkBuilder({
       text: item.text,
       options:
         item.type === 'true_false'
-          ? ['صح', 'خطأ']
+          ? item.options && item.options.length === 2
+            ? [...item.options]
+            : ['صح', 'خطأ']
           : item.type === 'mcq'
           ? [...item.options]
           : [],
@@ -1389,7 +1396,8 @@ export function HomeworkBuilder({
                             <CheckCircle2 className="h-4 w-4" />
                             <span>
                               الإجابة الصحيحة:{' '}
-                              {item.correctIndex === 0 ? 'صح' : 'خطأ'}
+                              {item.options?.[item.correctIndex] ??
+                                (item.correctIndex === 0 ? 'صح' : 'خطأ')}
                             </span>
                           </div>
                         )}

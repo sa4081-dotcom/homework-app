@@ -453,7 +453,8 @@ export function CurriculumBankView({
     [grade, semester]
   );
 
-  const isEnglish = subject.includes('الإنجليزية');
+  const isEnglish =
+    subject.includes('الإنجليزية') || subject.toLowerCase().includes('english');
 
   return (
     <div className="space-y-6 pb-16">
@@ -465,7 +466,7 @@ export function CurriculumBankView({
           </div>
           <div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
-              بنك الدراسات الإسلامية — أسئلة فقط
+              بنك الأسئلة{subject ? ` — ${subject}` : ''}
             </h2>
             <p className="mt-0.5 text-sm sm:text-base text-slate-600 tabular-nums">
               {GRADE_LABELS[grade]} · {SEMESTER_LABELS[semester]} ·{' '}

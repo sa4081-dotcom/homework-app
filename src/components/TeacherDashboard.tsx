@@ -516,7 +516,7 @@ export function TeacherDashboard({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                بنك الدراسات الإسلامية ({toAr(BANK.length)} سؤالاً)
+                بنك الأسئلة ({toAr(BANK.length)} سؤالاً)
               </button>
               <button
                 type="button"

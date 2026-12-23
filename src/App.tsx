@@ -6,9 +6,10 @@ import { RoleSelector } from './components/RoleSelector';
 import { TeacherAuth } from './components/TeacherAuth';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { StudentPortal } from './components/StudentPortal';
+import { ReviewCompetitions } from './components/ReviewCompetitions';
 import { ToastBanner } from './components/UI';
 
-type Screen = 'role' | 'teacher_auth' | 'teacher_app' | 'student_app';
+type Screen = 'role' | 'teacher_auth' | 'teacher_app' | 'student_app' | 'competitions';
 
 export default function App() {
   const [data, setData] = useState<AppData>(() => {
@@ -158,7 +159,12 @@ export default function App() {
         <RoleSelector
           onSelectTeacher={handleSelectTeacher}
           onSelectStudent={handleSelectStudent}
+          onSelectCompetitions={() => setScreen('competitions')}
         />
+      )}
+
+      {screen === 'competitions' && (
+        <ReviewCompetitions onExitToRole={() => setScreen('role')} />
       )}
 
       {(screen === 'teacher_auth' ||

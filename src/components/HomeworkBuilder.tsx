@@ -166,7 +166,7 @@ export function HomeworkBuilder({
       const gradeLabel = GRADE_LABELS[item.grade];
       const semesterLabel = SEMESTER_LABELS[item.semester];
       const subjValue = (item.subject ?? '').trim() || NO_SECTION_LABEL;
-      const { section, unit } = splitSectionAndUnit(item.unit, NO_SECTION_LABEL);
+      const { section, unit } = splitSectionAndUnit(item.unit, subjValue);
       const lessonValue = (item.lesson ?? '').trim() || NO_LESSON_LABEL;
       const opts =
         mappedType === 'true_false'
@@ -525,7 +525,25 @@ export function HomeworkBuilder({
   const handleSubjectChange = (val: string) => {
     setSelectedSubject(val);
     resetAfter('subject');
-    if (val) setSubject(val);
+    if (val) {
+      setSubject(val);
+      const sectionsForSubject = Array.from(
+        new Set(
+          allBankItems
+            .filter(
+              (item) =>
+                item.grade === selectedGrade &&
+                item.semester === selectedSemester &&
+                item.subject === val &&
+                item.section
+            )
+            .map((item) => item.section)
+        )
+      );
+      if (sectionsForSubject.length === 1) {
+        setSelectedSection(sectionsForSubject[0]);
+      }
+    }
   };
 
   const handleSectionChange = (val: string) => {
@@ -1232,7 +1250,10 @@ export function HomeworkBuilder({
                           </span>
                         </div>
 
-                        <p className="text-base font-bold text-slate-900 leading-relaxed">
+                        <p
+                          dir="auto"
+                          className="text-base font-bold text-slate-900 leading-relaxed"
+                        >
                           {item.text}
                         </p>
 
@@ -1252,7 +1273,9 @@ export function HomeworkBuilder({
                                   <span className="font-bold shrink-0">
                                     {getOptionLetterArabic(optIdx)})
                                   </span>
-                                  <span className="truncate">{opt}</span>
+                                  <span dir="auto" className="truncate">
+                                    {opt}
+                                  </span>
                                   {isCorrect && (
                                     <CheckCircle2 className="h-4 w-4 text-emerald-600 mr-auto shrink-0" />
                                   )}

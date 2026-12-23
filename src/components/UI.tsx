@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   AlertCircle,
   BookOpenCheck,
+  Mail,
   X,
 } from 'lucide-react';
 import { QualityTier } from '../types';
@@ -238,5 +239,78 @@ export function EmptyState({
       </p>
       {action && <div className="mt-6">{action}</div>}
     </div>
+  );
+}
+
+export function DeveloperFooter({
+  variant = 'compact',
+  className = '',
+}: {
+  variant?: 'home' | 'compact';
+  className?: string;
+}) {
+  if (variant === 'home') {
+    return (
+      <footer className={`w-full px-5 sm:px-8 pb-6 sm:pb-8 pt-2 no-print ${className}`}>
+        <div className="mx-auto max-w-2xl rounded-2xl border-2 border-blue-200 bg-white px-6 py-5 shadow-sm text-center space-y-1.5">
+          <p
+            dir="rtl"
+            className="text-lg sm:text-xl font-extrabold text-blue-700 leading-snug"
+            style={{ fontFamily: 'var(--font-display)' }}
+          >
+            تطوير الأستاذ سليمان علي المحمودي
+          </p>
+          <p
+            dir="ltr"
+            className="text-base sm:text-lg font-bold text-slate-800 leading-snug"
+          >
+            Developed by Sulaiman Ali Al-Mahmoudi
+          </p>
+          <div className="pt-1">
+            <a
+              href="mailto:SA4081@gmail.com"
+              dir="ltr"
+              className="inline-flex items-center justify-center gap-2 text-base font-bold text-blue-700 hover:text-blue-800 hover:underline underline-offset-4 transition-colors"
+            >
+              <Mail className="h-4 w-4 shrink-0" />
+              <span>SA4081@gmail.com</span>
+            </a>
+          </div>
+        </div>
+      </footer>
+    );
+  }
+
+  return (
+    <footer
+      className={`w-full border-t border-slate-200 bg-white px-4 py-4 text-center no-print ${className}`}
+    >
+      <div className="mx-auto max-w-5xl flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3 flex-wrap">
+        <span
+          dir="rtl"
+          className="text-sm sm:text-base font-extrabold text-blue-700"
+          style={{ fontFamily: 'var(--font-display)' }}
+        >
+          تطوير الأستاذ سليمان علي المحمودي
+        </span>
+        <span aria-hidden="true" className="hidden sm:inline text-slate-300 font-bold">
+          |
+        </span>
+        <span dir="ltr" className="text-sm font-semibold text-slate-800">
+          Developed by Sulaiman Ali Al-Mahmoudi
+        </span>
+        <span aria-hidden="true" className="hidden sm:inline text-slate-300 font-bold">
+          |
+        </span>
+        <a
+          href="mailto:SA4081@gmail.com"
+          dir="ltr"
+          className="inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:text-blue-800 hover:underline underline-offset-4"
+        >
+          <Mail className="h-3.5 w-3.5 shrink-0" />
+          <span>SA4081@gmail.com</span>
+        </a>
+      </div>
+    </footer>
   );
 }

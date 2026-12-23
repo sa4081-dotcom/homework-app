@@ -17,11 +17,7 @@ import {
   normalizeArabicForCompare,
   toAr,
 } from '../lib/arabic';
-import {
-  extractStudentsFromPdfWithGemini,
-  GeminiClientError,
-  getStoredGeminiKey,
-} from '../lib/geminiClient';
+import { extractTextFromImagesWithOcr } from '../lib/ocrClient';
 
 interface PreviewItem {
   id: string;
@@ -34,16 +30,14 @@ export function ImportNamesModal({
   existingStudents,
   onConfirmImport,
   onClose,
-  onOpenSettings,
 }: {
   open: boolean;
   classNameLabel: string;
   existingStudents: Student[];
   onConfirmImport: (newStudents: Student[], skippedDuplicates: number) => void;
   onClose: () => void;
-  onOpenSettings?: () => void;
 }) {
-  const [method, setMethod] = useState<'paste' | 'pdf'>('paste');
+  const [method, setMethod] = useState<'paste' | 'image'>('paste');
   const [rawText, setRawText] = useState('');
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfFileName, setPdfFileName] = useState('');
@@ -108,24 +102,23 @@ export function ImportNamesModal({
     setPreviewItems(cleaned.map((name) => ({ id: createId('imp'), name })));
   };
 
-  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRosterFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setError('');
 
     const isPdf =
       file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (!isPdf) {
-      setError('يرجى اختيار ملف بصيغة PDF فقط.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setError('حجم ملف PDF كبير جداً. يرجى اختيار ملف أصغر من ١٠ ميجابايت.');
+    if (isPdf) {
+      setError(
+        'لقراءة الأسماء بدون خادم أو مفتاح: افتح ملف PDF ثم انسخ الأسماء والصقها في تبويب "لصق نص"، أو خذ لقطة شاشة للقائمة وارفعها كصورة هنا.'
+      );
+      if (pdfInputRef.current) pdfInputRef.current.value = '';
       return;
     }
 
-    if (!getStoredGeminiKey()) {
-      setError('أضف مفتاح Gemini أولاً لاستخراج الأسماء من PDF، أو استخدم "لصق نص" مباشرة.');
+    if (!file.type.startsWith('image/')) {
+      setError('يرجى اختيار صورة (JPG/PNG) لكشف الأسماء أو استخدام تبويب "لصق نص".');
       if (pdfInputRef.current) pdfInputRef.current.value = '';
       return;
     }
@@ -133,30 +126,28 @@ export function ImportNamesModal({
     setPdfFileName(file.name);
     setPdfLoading(true);
     try {
-      const base64 = await new Promise<string>((resolve, reject) => {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
-        reader.onerror = () => reject(new Error('تعذّر قراءة الملف.'));
-        reader.onload = () => {
-          const result = String(reader.result || '');
-          resolve(result.includes(',') ? result.split(',')[1] : result);
-        };
+        reader.onerror = () => reject(new Error('تعذّر قراءة الصورة.'));
+        reader.onload = () => resolve(String(reader.result || ''));
         reader.readAsDataURL(file);
       });
 
-      const rawNames = await extractStudentsFromPdfWithGemini(base64);
-      const cleaned = cleanExtractedStudentNames(rawNames.join('\n'));
+      const results = await extractTextFromImagesWithOcr([dataUrl]);
+      const combined = results.map((r) => r.text).join('\n');
+      const cleaned = cleanExtractedStudentNames(combined);
       if (cleaned.length === 0) {
-        setError('لم يُعثر على أسماء طلاب واضحة داخل هذا الملف.');
+        setError('لم يُعثر على أسماء طلاب واضحة في الصورة. جرّب صورة أوضح أو استخدم "لصق نص".');
         return;
       }
 
       setPreviewItems(cleaned.map((name) => ({ id: createId('imp'), name })));
     } catch (err) {
-      if (err instanceof GeminiClientError) {
-        setError(err.message);
-      } else {
-        setError('المفتاح خطأ، تأكد منه أو احصل على مفتاح جديد');
-      }
+      setError(
+        err instanceof Error
+          ? `تعذّر استخراج الأسماء (${err.message}). يمكنك استخدام "لصق نص" مباشرة.`
+          : 'تعذّر استخراج الأسماء من الصورة. حاول مرة أخرى أو استخدم لصق النص.'
+      );
     } finally {
       setPdfLoading(false);
       if (pdfInputRef.current) {
@@ -253,17 +244,17 @@ export function ImportNamesModal({
                 <button
                   type="button"
                   onClick={() => {
-                    setMethod('pdf');
+                    setMethod('image');
                     setError('');
                   }}
                   className={`min-h-[46px] rounded-lg text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-colors ${
-                    method === 'pdf'
+                    method === 'image'
                       ? 'bg-white text-blue-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <FileUp className="h-4 w-4" />
-                  <span>رفع ملف PDF</span>
+                  <span>صورة كشف الأسماء</span>
                 </button>
               </div>
 
@@ -309,8 +300,8 @@ export function ImportNamesModal({
                   <input
                     ref={pdfInputRef}
                     type="file"
-                    accept="application/pdf,.pdf"
-                    onChange={handlePdfUpload}
+                    accept="image/*,application/pdf,.pdf"
+                    onChange={handleRosterFileUpload}
                     className="hidden"
                   />
 
@@ -324,7 +315,7 @@ export function ImportNamesModal({
                       <>
                         <Loader2 className="h-10 w-10 text-blue-700 animate-spin" />
                         <span className="mt-3 text-lg font-bold text-blue-900">
-                          جارٍ قراءة بيان الأسماء من ملف PDF...
+                          جارٍ قراءة الأسماء داخل المتصفح...
                         </span>
                         <span className="mt-1 text-sm text-slate-600">
                           {pdfFileName}
@@ -336,10 +327,10 @@ export function ImportNamesModal({
                           <FileUp className="h-7 w-7" />
                         </span>
                         <span className="mt-3 text-lg font-bold text-slate-900">
-                          اضغط لاختيار ملف PDF لبيان الطلاب
+                          اضغط لاختيار صورة كشف الطلاب
                         </span>
                         <span className="mt-1 text-sm text-slate-600">
-                          يدعم الملفات النصية والمصوّرة مع استخراج الأسماء العربية بدقة
+                          تُقرأ داخل المتصفح بدون مفتاح أو خادم (عربي + إنجليزي)
                         </span>
                       </>
                     )}
@@ -348,21 +339,9 @@ export function ImportNamesModal({
                   {error && (
                     <div
                       role="alert"
-                      className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 space-y-2"
+                      className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 leading-relaxed"
                     >
                       <p>{error}</p>
-                      {onOpenSettings && error.includes('مفتاح') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClose();
-                            onOpenSettings();
-                          }}
-                          className="inline-flex items-center justify-center min-h-[40px] rounded-lg bg-blue-700 px-4 text-sm font-bold text-white hover:bg-blue-800"
-                        >
-                          الذهاب للإعدادات
-                        </button>
-                      )}
                     </div>
                   )}
                 </div>

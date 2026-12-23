@@ -29,7 +29,6 @@ export function TeacherClasses({
   onUpdateClass,
   onDeleteClass,
   onNotify,
-  onOpenSettings,
 }: {
   classes: Classroom[];
   selectedClassId: string | null;
@@ -38,7 +37,6 @@ export function TeacherClasses({
   onUpdateClass: (classroom: Classroom) => void;
   onDeleteClass: (classId: string) => void;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
-  onOpenSettings?: () => void;
 }) {
   const [newClassName, setNewClassName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -595,7 +593,6 @@ export function TeacherClasses({
           classNameLabel={activeClass.name}
           existingStudents={activeClass.students}
           onClose={() => setImportModalOpen(false)}
-          onOpenSettings={onOpenSettings}
           onConfirmImport={(newStudents, skippedDuplicates) => {
             if (newStudents.length === 0) {
               onNotify('جميع الأسماء موجودة مسبقاً في هذا الفصل.', 'info');

@@ -1,4 +1,4 @@
-import { QualityTier, Submission, Homework } from '../types';
+import { QualityTier, Question, QuestionType, Submission, Homework } from '../types';
 
 const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 
@@ -117,9 +117,97 @@ export function classifyQuality(accuracyPercent: number): QualityTier {
   return 'needs_followup';
 }
 
+export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
+  mcq: 'اختيار من متعدد',
+  true_false: 'صح أو خطأ',
+  fill_blank: 'أكمل الفراغ',
+  short_answer: 'إجابة قصيرة',
+};
+
+export function isTextQuestion(q: Question): boolean {
+  return q.type === 'fill_blank' || q.type === 'short_answer';
+}
+
+/** Normalizes Arabic/English short answers for fair automatic correction. */
+export function normalizeAnswerForCompare(raw: string): string {
+  return normalizeDigits(raw || '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '') // strip tashkeel & tatweel
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[.,،؛:!?؟"'`«»()[\]{}\-–—_/\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function isQuestionAnswered(
+  q: Question,
+  answers: Record<string, number>,
+  textAnswers?: Record<string, string>
+): boolean {
+  if (isTextQuestion(q)) {
+    return Boolean((textAnswers?.[q.id] ?? '').trim());
+  }
+  return answers[q.id] !== undefined;
+}
+
+export function isQuestionCorrect(
+  q: Question,
+  answers: Record<string, number>,
+  textAnswers?: Record<string, string>
+): boolean {
+  if (isTextQuestion(q)) {
+    const studentNorm = normalizeAnswerForCompare(textAnswers?.[q.id] ?? '');
+    if (!studentNorm) return false;
+    const candidates = [
+      q.answerText ?? '',
+      ...(q.acceptedAnswers ?? []),
+    ]
+      .map((a) => normalizeAnswerForCompare(a))
+      .filter(Boolean);
+    return candidates.some((target) => target === studentNorm);
+  }
+  return answers[q.id] !== undefined && answers[q.id] === q.correctIndex;
+}
+
+export function countAnsweredQuestions(
+  homework: Homework,
+  answers: Record<string, number>,
+  textAnswers?: Record<string, string>
+): number {
+  let count = 0;
+  for (const q of homework.questions) {
+    if (isQuestionAnswered(q, answers, textAnswers)) count += 1;
+  }
+  return count;
+}
+
+export function getStudentAnswerDisplay(
+  q: Question,
+  answers: Record<string, number>,
+  textAnswers?: Record<string, string>
+): string {
+  if (isTextQuestion(q)) {
+    const val = (textAnswers?.[q.id] ?? '').trim();
+    return val || 'لم يُجب';
+  }
+  const idx = answers[q.id];
+  return idx !== undefined ? q.options[idx] ?? 'لم يُجب' : 'لم يُجب';
+}
+
+export function getCorrectAnswerDisplay(q: Question): string {
+  if (isTextQuestion(q)) {
+    return (q.answerText ?? '').trim() || '—';
+  }
+  return q.options[q.correctIndex] ?? '—';
+}
+
 export function computeSubmissionResult(
   homework: Homework,
-  answers: Record<string, number>
+  answers: Record<string, number>,
+  textAnswers?: Record<string, string>
 ): {
   correctCount: number;
   totalQuestions: number;
@@ -130,7 +218,7 @@ export function computeSubmissionResult(
   const total = homework.questions.length;
   let correct = 0;
   for (const q of homework.questions) {
-    if (answers[q.id] === q.correctIndex) {
+    if (isQuestionCorrect(q, answers, textAnswers)) {
       correct += 1;
     }
   }

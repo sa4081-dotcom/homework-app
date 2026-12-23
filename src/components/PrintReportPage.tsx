@@ -11,6 +11,10 @@ import {
   classifyQuality,
   formatArabicDate,
   formatArabicDateTime,
+  getCorrectAnswerDisplay,
+  getStudentAnswerDisplay,
+  isQuestionAnswered,
+  isQuestionCorrect,
   QUALITY_META,
   toAr,
   toArPercent,
@@ -201,11 +205,15 @@ export function PrintReportPage({
 
         const qRows = selectedHw.questions
           .map((q, idx) => {
-            const chosen = studentHwSubmission?.answers[q.id];
-            const answered = chosen !== undefined;
-            const isCorrect = answered && chosen === q.correctIndex;
-            const studentAns = answered ? q.options[chosen] : 'لم يُجب';
-            const correctAns = q.options[q.correctIndex];
+            const subAnswers = studentHwSubmission?.answers ?? {};
+            const subTextAnswers = studentHwSubmission?.textAnswers;
+            const answered = isQuestionAnswered(q, subAnswers, subTextAnswers);
+            const isCorrect =
+              answered && isQuestionCorrect(q, subAnswers, subTextAnswers);
+            const studentAns = answered
+              ? getStudentAnswerDisplay(q, subAnswers, subTextAnswers)
+              : 'لم يُجب';
+            const correctAns = getCorrectAnswerDisplay(q);
             return `<tr>
               <td>${escapeHtml(toAr(idx + 1))}</td>
               <td>${escapeHtml(q.text)}</td>
@@ -584,9 +592,11 @@ export function PrintReportPage({
                   </thead>
                   <tbody>
                     {selectedHw.questions.map((q, idx) => {
-                      const chosen = studentHwSubmission?.answers[q.id];
-                      const answered = chosen !== undefined;
-                      const isCorrect = answered && chosen === q.correctIndex;
+                      const subAnswers = studentHwSubmission?.answers ?? {};
+                      const subTextAnswers = studentHwSubmission?.textAnswers;
+                      const answered = isQuestionAnswered(q, subAnswers, subTextAnswers);
+                      const isCorrect =
+                        answered && isQuestionCorrect(q, subAnswers, subTextAnswers);
                       return (
                         <tr key={q.id} className="print-q-row">
                           <td className="border border-black px-2 py-2 text-center tabular-nums font-bold">
@@ -598,12 +608,12 @@ export function PrintReportPage({
                           <td className="border border-black px-3 py-2">
                             {studentHwSubmission
                               ? answered
-                                ? q.options[chosen]
+                                ? getStudentAnswerDisplay(q, subAnswers, subTextAnswers)
                                 : 'لم يُجب'
                               : '—'}
                           </td>
                           <td className="border border-black px-3 py-2 font-bold">
-                            {q.options[q.correctIndex]}
+                            {getCorrectAnswerDisplay(q)}
                           </td>
                           <td className="border border-black px-2 py-2 text-center font-bold">
                             {studentHwSubmission

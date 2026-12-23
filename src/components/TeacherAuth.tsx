@@ -1,8 +1,20 @@
 import React, { useState } from 'react';
-import { ArrowRight, Mail, Lock, User, School, LogIn } from 'lucide-react';
+import { ArrowRight, GraduationCap } from 'lucide-react';
 import { TeacherProfile } from '../types';
-import { hashPassword } from '../lib/store';
-import { BrandMark } from './UI';
+import { constantTimeEqual, hashPassword } from '../lib/store';
+import { BrandMark, DeveloperFooter } from './UI';
+
+type AuthTab = 'register' | 'login';
+
+function isValidEmail(email: string): boolean {
+  const trimmed = email.trim();
+  const atIndex = trimmed.indexOf('@');
+  if (atIndex <= 0) return false;
+  const domain = trimmed.slice(atIndex + 1);
+  if (domain.includes('@')) return false;
+  const dotIndex = domain.indexOf('.');
+  return dotIndex > 0 && dotIndex < domain.length - 1 && !trimmed.includes(' ');
+}
 
 export function TeacherAuth({
   teachers,
@@ -13,254 +25,341 @@ export function TeacherAuth({
   onSuccess: (teacher: TeacherProfile, isNew: boolean) => void;
   onBack: () => void;
 }) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [tab, setTab] = useState<AuthTab>(
+    teachers.length === 0 ? 'register' : 'login'
+  );
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [schoolName, setSchoolName] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const switchTab = (next: AuthTab) => {
+    setTab(next);
+    setError('');
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
+    const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setError('يرجى إدخال بريد إلكتروني صحيح.');
+
+    if (!cleanName) {
+      setError('اكتب اسم المعلم');
       return;
     }
-    if (password.length < 4) {
-      setError('يرجى إدخال كلمة مرور لا تقل عن ٤ أحرف.');
+    if (!isValidEmail(cleanEmail)) {
+      setError('اكتب ايميل صحيح');
+      return;
+    }
+    if (password.length < 6) {
+      setError('كلمة المرور لازم 6 أحرف على الأقل');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('كلمة المرور غير متطابقة');
+      return;
+    }
+
+    const exists = teachers.some(
+      (t) => t.email.trim().toLowerCase() === cleanEmail
+    );
+    if (exists) {
+      setError('هذا الايميل مسجل من قبل، سجل دخول');
       return;
     }
 
     setSubmitting(true);
     try {
-      if (mode === 'login') {
-        const existing = teachers.find((t) => t.email.toLowerCase() === cleanEmail);
-        if (!existing) {
-          setError('لا يوجد حساب بهذا البريد الإلكتروني. يمكنك إنشاء حساب جديد أو تجربة الحساب التجريبي.');
-          return;
-        }
-        // Demo seeded teacher has no password hash yet; allow login and set hash
-        if (existing.passwordHash && existing.passwordSalt) {
-          const { hash } = await hashPassword(password, existing.passwordSalt);
-          if (hash !== existing.passwordHash) {
-            setError('كلمة المرور غير صحيحة. يرجى المحاولة مرة أخرى.');
-            return;
-          }
-          onSuccess(existing, false);
-          return;
-        }
-        const { salt, hash } = await hashPassword(password);
-        onSuccess({ ...existing, passwordSalt: salt, passwordHash: hash }, true);
-      } else {
-        if (!name.trim()) {
-          setError('يرجى إدخال اسم المعلم.');
-          return;
-        }
-        const existing = teachers.find((t) => t.email.toLowerCase() === cleanEmail);
-        if (existing) {
-          setError('هذا البريد الإلكتروني مسجل مسبقاً. يرجى تسجيل الدخول.');
-          return;
-        }
-        const { salt, hash } = await hashPassword(password);
-        const newTeacher: TeacherProfile = {
-          email: cleanEmail,
-          name: name.trim(),
-          schoolName: schoolName.trim(),
-          passwordSalt: salt,
-          passwordHash: hash,
-        };
-        onSuccess(newTeacher, true);
-      }
+      const { salt, hash } = await hashPassword(password);
+      const newTeacher: TeacherProfile = {
+        name: cleanName,
+        email: cleanEmail,
+        passwordSalt: salt,
+        passwordHash: hash,
+      };
+      onSuccess(newTeacher, true);
+    } catch {
+      setError('تعذر إنشاء الحساب، يرجى المحاولة مرة أخرى');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleDemoLogin = () => {
-    const demoTeacher = teachers.find((t) => t.email === 'teacher@school.edu') ?? {
-      email: 'teacher@school.edu',
-      name: 'أ. خالد المنصور',
-      schoolName: 'مدرسة الأمل الابتدائية',
-    };
-    onSuccess(demoTeacher, false);
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      setError('الايميل أو كلمة المرور غير صحيحة');
+      return;
+    }
+
+    const existing = teachers.find(
+      (t) => t.email.trim().toLowerCase() === cleanEmail
+    );
+    if (!existing) {
+      setError('الايميل أو كلمة المرور غير صحيحة');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { hash } = await hashPassword(password, existing.passwordSalt);
+      if (!constantTimeEqual(hash, existing.passwordHash)) {
+        setError('الايميل أو كلمة المرور غير صحيحة');
+        return;
+      }
+      onSuccess(existing, false);
+    } catch {
+      setError('الايميل أو كلمة المرور غير صحيحة');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="min-h-[100dvh] bg-slate-50 flex flex-col">
       <header className="bg-white border-b border-slate-200 pt-safe">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div className="mx-auto max-w-4xl px-4 h-16 flex items-center justify-between">
           <BrandMark compact onClick={onBack} />
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100"
           >
             <ArrowRight className="h-4 w-4" />
-            <span>العودة</span>
+            <span>الرئيسية</span>
           </button>
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-10">
+      <main className="flex-1 flex items-center justify-center px-4 py-8 sm:py-12">
         <div className="w-full max-w-md rounded-3xl bg-white border border-slate-200 p-6 sm:p-8 shadow-sm">
           <div className="text-center">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-              {mode === 'login' ? 'تسجيل دخول المعلم' : 'إنشاء حساب معلم'}
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-700 text-white shadow-sm">
+              <GraduationCap className="h-7 w-7" />
+            </div>
+            <h1 className="mt-4 text-2xl font-extrabold text-slate-900">
+              بوابة المعلم
             </h1>
-            <p className="mt-2 text-base text-slate-600">
-              {mode === 'login'
-                ? 'أدخل بريدك الإلكتروني وكلمة المرور للوصول إلى فصولك وواجباتك.'
-                : 'أنشئ حسابك المحلي فوراً على هذا الجهاز بدون أي إعدادات معقدة.'}
-            </p>
           </div>
 
-          {/* Mode switch */}
-          <div className="mt-6 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100">
+          {/* Two Tabs: تسجيل جديد / تسجيل دخول */}
+          <div
+            role="tablist"
+            className="mt-6 grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1.5"
+          >
             <button
               type="button"
-              onClick={() => {
-                setMode('login');
-                setError('');
-              }}
-              className={`min-h-[44px] rounded-lg text-sm font-bold transition-colors ${
-                mode === 'login'
+              role="tab"
+              aria-selected={tab === 'register'}
+              onClick={() => switchTab('register')}
+              className={`min-h-[44px] rounded-xl text-sm font-bold transition-colors ${
+                tab === 'register'
                   ? 'bg-white text-blue-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              تسجيل الدخول
+              تسجيل جديد
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMode('signup');
-                setError('');
-              }}
-              className={`min-h-[44px] rounded-lg text-sm font-bold transition-colors ${
-                mode === 'signup'
+              role="tab"
+              aria-selected={tab === 'login'}
+              onClick={() => switchTab('login')}
+              className={`min-h-[44px] rounded-xl text-sm font-bold transition-colors ${
+                tab === 'login'
                   ? 'bg-white text-blue-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              حساب جديد
+              تسجيل دخول
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            {mode === 'signup' && (
-              <>
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                    اسم المعلم / المعلمة
-                  </label>
-                  <div className="relative">
-                    <User className="h-5 w-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="مثال: أ. خالد المنصور"
-                      className="w-full min-h-[50px] rounded-xl border border-slate-300 bg-white pr-11 pl-4 text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                    اسم المدرسة (اختياري)
-                  </label>
-                  <div className="relative">
-                    <School className="h-5 w-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={schoolName}
-                      onChange={(e) => setSchoolName(e.target.value)}
-                      placeholder="مثال: مدرسة الأمل الابتدائية"
-                      className="w-full min-h-[50px] rounded-xl border border-slate-300 bg-white pr-11 pl-4 text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                البريد الإلكتروني
-              </label>
-              <div className="relative">
-                <Mail className="h-5 w-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          {tab === 'register' ? (
+            <form
+              onSubmit={handleRegister}
+              noValidate
+              className="mt-6 space-y-4"
+            >
+              <div>
+                <label
+                  htmlFor="reg-teacher-name"
+                  className="block text-sm font-bold text-slate-700 mb-1.5"
+                >
+                  اسم المعلم
+                </label>
                 <input
+                  id="reg-teacher-name"
+                  type="text"
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="مثال: أ. خالد المنصور"
+                  className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="reg-teacher-email"
+                  className="block text-sm font-bold text-slate-700 mb-1.5"
+                >
+                  الايميل
+                </label>
+                <input
+                  id="reg-teacher-email"
                   type="email"
                   dir="ltr"
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="teacher@school.edu"
-                  className="w-full min-h-[50px] rounded-xl border border-slate-300 bg-white pr-11 pl-4 text-base text-slate-900 text-left focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="name@school.edu"
+                  className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 text-left focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                كلمة المرور
-              </label>
-              <div className="relative">
-                <Lock className="h-5 w-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div>
+                <label
+                  htmlFor="reg-teacher-password"
+                  className="block text-sm font-bold text-slate-700 mb-1.5"
+                >
+                  كلمة المرور
+                </label>
                 <input
+                  id="reg-teacher-password"
                   type="password"
                   dir="ltr"
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  autoComplete="new-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error) setError('');
+                  }}
                   placeholder="••••••"
-                  className="w-full min-h-[50px] rounded-xl border border-slate-300 bg-white pr-11 pl-4 text-base text-slate-900 text-left focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                  className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 text-left focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
                 />
               </div>
-            </div>
 
-            {error && (
-              <div
-                role="alert"
-                className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
-              >
-                {error}
+              <div>
+                <label
+                  htmlFor="reg-teacher-confirm"
+                  className="block text-sm font-bold text-slate-700 mb-1.5"
+                >
+                  تأكيد كلمة المرور
+                </label>
+                <input
+                  id="reg-teacher-confirm"
+                  type="password"
+                  dir="ltr"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="••••••"
+                  className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 text-left focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full min-h-[52px] rounded-xl bg-blue-700 text-white text-base font-bold hover:bg-blue-800 disabled:opacity-60 transition-colors flex items-center justify-center gap-2 shadow-xs"
-            >
-              <LogIn className="h-5 w-5" />
-              <span>
-                {submitting
-                  ? 'جارٍ التحقق...'
-                  : mode === 'login'
-                  ? 'دخول'
-                  : 'إنشاء الحساب والدخول'}
-              </span>
-            </button>
-          </form>
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-800"
+                >
+                  {error}
+                </div>
+              )}
 
-          <div className="mt-6 pt-5 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={handleDemoLogin}
-              className="w-full min-h-[48px] rounded-xl border border-blue-200 bg-blue-50 text-blue-800 text-sm sm:text-base font-bold hover:bg-blue-100 transition-colors"
-            >
-              الدخول السريع بالحساب التجريبي
-            </button>
-            <p className="mt-2.5 text-center text-xs text-slate-500">
-              يُحفظ الحساب والبيانات تلقائياً في جهازك بدون أي خادم خارجي.
-            </p>
-          </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full min-h-[52px] rounded-xl bg-blue-700 text-white text-base font-bold hover:bg-blue-800 disabled:opacity-60 transition-colors shadow-xs"
+              >
+                {submitting ? 'جارٍ التسجيل...' : 'تسجيل'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} noValidate className="mt-6 space-y-4">
+              <div>
+                <label
+                  htmlFor="login-teacher-email"
+                  className="block text-sm font-bold text-slate-700 mb-1.5"
+                >
+                  الايميل
+                </label>
+                <input
+                  id="login-teacher-email"
+                  type="email"
+                  dir="ltr"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="name@school.edu"
+                  className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 text-left focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-teacher-password"
+                  className="block text-sm font-bold text-slate-700 mb-1.5"
+                >
+                  كلمة المرور
+                </label>
+                <input
+                  id="login-teacher-password"
+                  type="password"
+                  dir="ltr"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="••••••"
+                  className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 text-left focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-800"
+                >
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full min-h-[52px] rounded-xl bg-blue-700 text-white text-base font-bold hover:bg-blue-800 disabled:opacity-60 transition-colors shadow-xs"
+              >
+                {submitting ? 'جارٍ الدخول...' : 'دخول'}
+              </button>
+            </form>
+          )}
         </div>
       </main>
+
+      <DeveloperFooter variant="compact" />
     </div>
   );
 }

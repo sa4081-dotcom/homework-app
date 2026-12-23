@@ -18,7 +18,14 @@ import {
 import { Classroom, Homework, Student, Submission, Reminder } from '../types';
 import {
   buildReminderMessage,
+  countAnsweredQuestions,
   formatArabicDateTime,
+  getCorrectAnswerDisplay,
+  getStudentAnswerDisplay,
+  isQuestionAnswered,
+  isQuestionCorrect,
+  isTextQuestion,
+  QUESTION_TYPE_LABELS,
   sortSubmissionsForLeaderboard,
   toAr,
   toArPercent,
@@ -413,7 +420,7 @@ export function TeacherHomeworkDetail({
                             <>
                               <span aria-hidden="true">·</span>
                               <span>
-                                أجاب على {toAr(Object.keys(sub.answers).length)} من {toAr(homework.questions.length)}
+                                أجاب على {toAr(countAnsweredQuestions(homework, sub.answers, sub.textAnswers))} من {toAr(homework.questions.length)}
                               </span>
                             </>
                           )}
@@ -526,30 +533,49 @@ export function TeacherHomeworkDetail({
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700 text-white text-sm font-bold tabular-nums shrink-0">
                   {toAr(idx + 1)}
                 </span>
-                <p className="text-base sm:text-lg font-bold text-slate-900 pt-0.5">
-                  {q.text}
-                </p>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-500 mb-0.5">
+                    {QUESTION_TYPE_LABELS[q.type]}
+                  </div>
+                  <p className="text-base sm:text-lg font-bold text-slate-900">
+                    {q.text}
+                  </p>
+                </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pr-11">
-                {q.options.map((opt, optIdx) => {
-                  const isCorrect = optIdx === q.correctIndex;
-                  return (
-                    <div
-                      key={optIdx}
-                      className={`rounded-xl border px-3.5 py-2.5 text-sm sm:text-base flex items-center gap-2 ${
-                        isCorrect
-                          ? 'border-emerald-500 bg-emerald-50 font-bold text-emerald-900'
-                          : 'border-slate-200 bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      {isCorrect && (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                      )}
-                      <span>{opt}</span>
+              {isTextQuestion(q) ? (
+                <div className="pr-11">
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-50 px-3.5 py-2 text-sm sm:text-base font-bold text-emerald-900">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span>الإجابة الصحيحة: {getCorrectAnswerDisplay(q)}</span>
+                  </div>
+                  {q.acceptedAnswers && q.acceptedAnswers.length > 0 && (
+                    <div className="text-xs text-slate-500 mt-1">
+                      بدائل مقبولة: {q.acceptedAnswers.join('، ')}
                     </div>
-                  );
-                })}
-              </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pr-11">
+                  {q.options.map((opt, optIdx) => {
+                    const isCorrect = optIdx === q.correctIndex;
+                    return (
+                      <div
+                        key={optIdx}
+                        className={`rounded-xl border px-3.5 py-2.5 text-sm sm:text-base flex items-center gap-2 ${
+                          isCorrect
+                            ? 'border-emerald-500 bg-emerald-50 font-bold text-emerald-900'
+                            : 'border-slate-200 bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        {isCorrect && (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                        )}
+                        <span>{opt}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -653,9 +679,26 @@ export function TeacherHomeworkDetail({
 
                   <div className="space-y-3">
                     {homework.questions.map((q, idx) => {
-                      const selectedIdx = inspectedSubmission.answers[q.id];
-                      const answered = selectedIdx !== undefined;
-                      const isCorrect = answered && selectedIdx === q.correctIndex;
+                      const answered = isQuestionAnswered(
+                        q,
+                        inspectedSubmission.answers,
+                        inspectedSubmission.textAnswers
+                      );
+                      const isCorrect =
+                        answered &&
+                        isQuestionCorrect(
+                          q,
+                          inspectedSubmission.answers,
+                          inspectedSubmission.textAnswers
+                        );
+                      const studentDisplay = answered
+                        ? getStudentAnswerDisplay(
+                            q,
+                            inspectedSubmission.answers,
+                            inspectedSubmission.textAnswers
+                          )
+                        : '—';
+                      const correctDisplay = getCorrectAnswerDisplay(q);
                       return (
                         <div
                           key={q.id}
@@ -699,14 +742,14 @@ export function TeacherHomeworkDetail({
                                     : 'text-red-800 font-bold'
                                 }
                               >
-                                {answered ? q.options[selectedIdx] : '—'}
+                                {studentDisplay}
                               </span>
                             </div>
                             {(!answered || !isCorrect) && (
                               <div className="text-emerald-800">
                                 <span className="font-semibold">الإجابة الصحيحة:</span>{' '}
                                 <span className="font-bold">
-                                  {q.options[q.correctIndex]}
+                                  {correctDisplay}
                                 </span>
                               </div>
                             )}

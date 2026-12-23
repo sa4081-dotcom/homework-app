@@ -12,7 +12,7 @@ import {
   FileText,
   Send,
   Save,
-  Sparkles,
+  ScanText,
   Images,
   Eye,
 } from 'lucide-react';
@@ -21,17 +21,15 @@ import {
   compressImageForUpload,
   createId,
   getOptionLetterArabic,
+  isTextQuestion,
+  QUESTION_TYPE_LABELS,
   toAr,
   toLocalDateTimeInput,
 } from '../lib/arabic';
 import { getLessonPages, saveLessonPage } from '../lib/mediaStore';
-import {
-  GeminiClientError,
-  generateQuestionsFromLessonWithGemini,
-  getStoredGeminiKey,
-  readLessonPageWithGemini,
-} from '../lib/geminiClient';
+import { extractTextFromImagesWithOcr } from '../lib/ocrClient';
 import { LessonPagesViewer } from './LessonPagesViewer';
+import { RuleQuestionPanel } from './RuleQuestionPanel';
 
 const MAX_LESSON_PAGES = 15;
 
@@ -55,6 +53,32 @@ function createBlankQuestion(type: QuestionType): Question {
       source: 'manual',
     };
   }
+  if (type === 'fill_blank') {
+    return {
+      id: createId('q'),
+      type: 'fill_blank',
+      text: '',
+      options: [],
+      correctIndex: 0,
+      answerText: '',
+      acceptedAnswers: [],
+      explanation: '',
+      source: 'manual',
+    };
+  }
+  if (type === 'short_answer') {
+    return {
+      id: createId('q'),
+      type: 'short_answer',
+      text: '',
+      options: [],
+      correctIndex: 0,
+      answerText: '',
+      acceptedAnswers: [],
+      explanation: '',
+      source: 'manual',
+    };
+  }
   return {
     id: createId('q'),
     type: 'mcq',
@@ -70,18 +94,22 @@ export function HomeworkBuilder({
   classes,
   initialClassId,
   editingHomework,
+  initialDraft,
   onSave,
   onCancel,
   onNotify,
-  onOpenSettings,
 }: {
   classes: Classroom[];
   initialClassId: string | null;
   editingHomework: Homework | null;
+  initialDraft?: {
+    title: string;
+    subject: string;
+    questions: Question[];
+  } | null;
   onSave: (hw: Homework) => void;
   onCancel: () => void;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
-  onOpenSettings?: () => void;
 }) {
   const defaultStart = new Date();
   const defaultDeadline = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
@@ -89,8 +117,12 @@ export function HomeworkBuilder({
   const [classId, setClassId] = useState(
     editingHomework?.classId ?? initialClassId ?? classes[0]?.id ?? ''
   );
-  const [title, setTitle] = useState(editingHomework?.title ?? '');
-  const [subject, setSubject] = useState(editingHomework?.subject ?? '');
+  const [title, setTitle] = useState(
+    editingHomework?.title ?? initialDraft?.title ?? ''
+  );
+  const [subject, setSubject] = useState(
+    editingHomework?.subject ?? initialDraft?.subject ?? ''
+  );
   const [startAt, setStartAt] = useState(
     toLocalDateTimeInput(editingHomework?.startAt ?? defaultStart.toISOString())
   );
@@ -101,27 +133,26 @@ export function HomeworkBuilder({
     editingHomework?.performanceGrade ?? 10
   );
   const [questions, setQuestions] = useState<Question[]>(
-    editingHomework?.questions ?? []
+    editingHomework?.questions ?? initialDraft?.questions ?? []
   );
 
-  // Multi-page lesson state
+  // Multi-page lesson + browser OCR + rule-based text state
   const [activeTab, setActiveTab] = useState<'book' | 'manual'>(
-    editingHomework &&
-      editingHomework.questions.length > 0 &&
-      !(editingHomework.lessonPageIds?.length)
+    (initialDraft && initialDraft.questions.length > 0) ||
+      (editingHomework &&
+        editingHomework.questions.length > 0 &&
+        !(editingHomework.lessonPageIds?.length))
       ? 'manual'
       : 'book'
   );
   const [lessonPages, setLessonPages] = useState<LessonPageItem[]>([]);
-  const [questionCount, setQuestionCount] = useState(8);
-  const [subjectHint, setSubjectHint] = useState('');
-  const [generating, setGenerating] = useState(false);
+  const [lessonText, setLessonText] = useState('');
+  const [ocrRunning, setOcrRunning] = useState(false);
   const [progressText, setProgressText] = useState('');
   const [progressPercent, setProgressPercent] = useState(0);
-  const [aiError, setAiError] = useState('');
+  const [ocrError, setOcrError] = useState('');
   const [savingPages, setSavingPages] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
-  const [missingKeyModalOpen, setMissingKeyModalOpen] = useState(false);
 
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -149,7 +180,7 @@ export function HomeworkBuilder({
 
   const handleAddFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    setAiError('');
+    setOcrError('');
     const remainingSlots = MAX_LESSON_PAGES - lessonPages.length;
     if (remainingSlots <= 0) {
       onNotify(`الحد الأقصى هو ${toAr(MAX_LESSON_PAGES)} صفحة لكل واجب.`, 'info');
@@ -160,7 +191,7 @@ export function HomeworkBuilder({
     const added: LessonPageItem[] = [];
     for (const file of files) {
       try {
-        const compressed = await compressImageForUpload(file, 1300, 0.8);
+        const compressed = await compressImageForUpload(file, 1500, 0.85);
         added.push({
           id: createId('pg'),
           previewUrl: compressed.previewUrl,
@@ -168,7 +199,7 @@ export function HomeworkBuilder({
           mimeType: compressed.mimeType,
         });
       } catch {
-        // Skip unreadable image silently and continue batch
+        // Skip unreadable image and continue batch
       }
     }
 
@@ -177,7 +208,7 @@ export function HomeworkBuilder({
       onNotify(
         `تمت إضافة ${toAr(added.length)} ${
           added.length === 1 ? 'صفحة' : 'صفحات'
-        }. اضغط "توليد الأسئلة من جميع الصفحات" عند الانتهاء.`,
+        }. اضغط "قراءة النص من الصور" أو الصق نص الدرس مباشرة.`,
         'success'
       );
     }
@@ -205,121 +236,62 @@ export function HomeworkBuilder({
     setLessonPages((prev) => prev.filter((p) => p.id !== id));
   };
 
-  const handleGenerateFromAllPages = async () => {
-    if (!getStoredGeminiKey()) {
-      setMissingKeyModalOpen(true);
-      return;
-    }
-
+  const handleExtractTextWithOcr = async () => {
     if (lessonPages.length === 0) {
-      setAiError('يرجى إضافة صفحة واحدة على الأقل من الدرس أولاً.');
+      setOcrError('أضف صورة واحدة على الأقل أولاً، أو الصق نص الدرس يدوياً في المربع أدناه.');
       return;
     }
 
-    setAiError('');
-    setGenerating(true);
-    setProgressPercent(0);
+    setOcrError('');
+    setOcrRunning(true);
+    setProgressPercent(2);
+    setProgressText('جارٍ تجهيز قارئ النصوص العربي داخل المتصفح...');
 
     try {
-      const total = lessonPages.length;
-      const extractedPages: Array<{ pageNumber: number; content: string }> = [];
-
-      // Step 1: Read EVERY page sequentially with truthful progress indicator
-      for (let i = 0; i < total; i++) {
-        const page = lessonPages[i];
-        setProgressText(`جارٍ قراءة الصفحة ${toAr(i + 1)} من ${toAr(total)}...`);
-        setProgressPercent(Math.round(((i + 0.4) / (total + 1)) * 100));
-
-        if (page.extractedText) {
-          extractedPages.push({ pageNumber: i + 1, content: page.extractedText });
-          continue;
+      const results = await extractTextFromImagesWithOcr(
+        lessonPages.map((p) => p.previewUrl),
+        (info) => {
+          setProgressPercent(info.overallProgress);
+          setProgressText(
+            `صفحة ${toAr(info.pageIndex + 1)} من ${toAr(info.totalPages)}: ${info.statusText}`
+          );
         }
-
-        const base64Data =
-          page.base64 ??
-          (page.previewUrl.includes(',')
-            ? page.previewUrl.split(',')[1]
-            : page.previewUrl);
-
-        const content = await readLessonPageWithGemini({
-          imageBase64: base64Data,
-          mimeType: page.mimeType || 'image/jpeg',
-          pageNumber: i + 1,
-          totalPages: total,
-        });
-
-        // Cache extracted text on the page object so retries are instant
-        setLessonPages((prev) =>
-          prev.map((p) => (p.id === page.id ? { ...p, extractedText: content } : p))
-        );
-        if (content) {
-          extractedPages.push({ pageNumber: i + 1, content });
-        }
-        setProgressPercent(Math.round(((i + 1) / (total + 1)) * 100));
-      }
-
-      if (extractedPages.length === 0) {
-        setAiError('لم يُعثر على نص واضح في الصفحات المرفوعة. جرّب صوراً أوضح.');
-        return;
-      }
-
-      // Step 2: Synthesize ALL pages together as ONE unified lesson
-      setProgressText(
-        `جارٍ توليد الأسئلة من كامل الدرس (${toAr(total)} ${
-          total === 1 ? 'صفحة' : 'صفحات'
-        })...`
       );
-      setProgressPercent(92);
 
-      const genPayload = await generateQuestionsFromLessonWithGemini({
-        pages: extractedPages,
-        questionCount,
-        subjectHint: subjectHint.trim() || subject.trim(),
-      });
+      const nonEmpty = results
+        .map((r) => r.text.trim())
+        .filter(Boolean);
 
-      const generated = (genPayload.questions ?? []).map((q) => ({
-        id: createId('q'),
-        type: q.type,
-        text: q.text,
-        options:
-          q.type === 'true_false'
-            ? ['صح', 'خطأ']
-            : [...q.options, '', '', '', ''].slice(0, 4),
-        correctIndex: q.correctIndex,
-        explanation: q.explanation ?? '',
-        source: 'ai' as const,
-      }));
-
-      if (generated.length === 0) {
-        setAiError('لم تُولَّد أسئلة كافية من الصفحات. جرّب صوراً أوضح.');
+      if (nonEmpty.length === 0) {
+        setOcrError(
+          'لم يتم العثور على نص واضح في الصور. جرّب صوراً أوضح وإضاءة أفضل، أو الصق نص الدرس يدوياً في المربع أدناه.'
+        );
         return;
       }
 
-      setProgressPercent(100);
-      setQuestions((prev) => [...prev, ...generated]);
-      if (!title.trim() && genPayload.suggestedTitle) {
-        setTitle(genPayload.suggestedTitle);
-      }
+      const combined = nonEmpty.join('\n\n');
+      setLessonText((prev) => (prev.trim() ? `${prev.trim()}\n\n${combined}` : combined));
+      setLessonPages((prev) =>
+        prev.map((p, idx) => ({
+          ...p,
+          extractedText: results[idx]?.text ?? p.extractedText,
+        }))
+      );
       onNotify(
-        `تمت قراءة ${toAr(total)} ${
-          total === 1 ? 'صفحة' : 'صفحات'
-        } وتوليد ${toAr(generated.length)} أسئلة تغطي كامل الدرس.`,
+        `تم استخراج النص من ${toAr(nonEmpty.length)} ${
+          nonEmpty.length === 1 ? 'صفحة' : 'صفحات'
+        }. اضغط على أي كلمة أو رقم أدناه لتوليد الأسئلة.`,
         'success'
       );
     } catch (err) {
-      if (err instanceof GeminiClientError) {
-        if (err.code === 'missing_key') {
-          setMissingKeyModalOpen(true);
-          return;
-        }
-        setAiError(err.message);
-        return;
-      }
-      setAiError(
-        'المفتاح خطأ، تأكد منه أو احصل على مفتاح جديد'
+      const detail = err instanceof Error ? err.message : '';
+      setOcrError(
+        `تعذّر تشغيل قارئ النصوص داخل المتصفح${
+          detail ? ` (${detail})` : ''
+        }. يمكنك لصق نص الدرس يدوياً في المربع أدناه والمتابعة فوراً دون أي مشاكل.`
       );
     } finally {
-      setGenerating(false);
+      setOcrRunning(false);
       setProgressText('');
       setProgressPercent(0);
     }
@@ -330,6 +302,10 @@ export function HomeworkBuilder({
     setTimeout(() => {
       window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
     }, 60);
+  };
+
+  const addGeneratedQuestions = (items: Question[]) => {
+    setQuestions((prev) => [...prev, ...items]);
   };
 
   const updateQuestion = (id: string, patch: Partial<Question>) => {
@@ -345,12 +321,30 @@ export function HomeworkBuilder({
         type: 'true_false',
         options: ['صح', 'خطأ'],
         correctIndex: 0,
+        answerText: undefined,
+        acceptedAnswers: undefined,
       });
-    } else {
+    } else if (nextType === 'mcq') {
+      const seed = (q.answerText ?? '').trim();
       updateQuestion(q.id, {
         type: 'mcq',
-        options: ['', '', '', ''],
+        options: [seed, '', '', ''],
         correctIndex: 0,
+        answerText: undefined,
+        acceptedAnswers: undefined,
+      });
+    } else {
+      const seed =
+        q.answerText ??
+        (q.options[q.correctIndex] && q.type === 'mcq'
+          ? q.options[q.correctIndex]
+          : '');
+      updateQuestion(q.id, {
+        type: nextType,
+        options: [],
+        correctIndex: 0,
+        answerText: seed,
+        acceptedAnswers: q.acceptedAnswers ?? [],
       });
     }
   };
@@ -383,7 +377,7 @@ export function HomeworkBuilder({
       return;
     }
     if (questions.length === 0) {
-      onNotify('أضف سؤالاً واحداً على الأقل من صفحات الكتاب أو يدوياً.', 'error');
+      onNotify('أضف سؤالاً واحداً على الأقل من نص الدرس أو يدوياً.', 'error');
       return;
     }
 
@@ -397,6 +391,13 @@ export function HomeworkBuilder({
         if (q.type === 'mcq' && q.options.some((o) => !o.trim())) {
           onNotify(
             `يرجى إكمال جميع الخيارات الأربعة للسؤال رقم ${toAr(i + 1)}.`,
+            'error'
+          );
+          return;
+        }
+        if (isTextQuestion(q) && !(q.answerText ?? '').trim()) {
+          onNotify(
+            `يرجى كتابة الإجابة النموذجية للسؤال رقم ${toAr(i + 1)} للتصحيح التلقائي.`,
             'error'
           );
           return;
@@ -416,7 +417,7 @@ export function HomeworkBuilder({
       return;
     }
 
-    // Persist ALL lesson page photos into IndexedDB so students can swipe through them
+    // Persist ALL lesson page photos into IndexedDB so students can view them while solving
     setSavingPages(true);
     try {
       const savedPageIds: string[] = [];
@@ -435,15 +436,35 @@ export function HomeworkBuilder({
         deadlineAt: endIso,
         performanceGrade: Math.max(1, Math.min(100, Number(performanceGrade) || 10)),
         status,
-        questions: questions.map((q) => ({
-          ...q,
-          text: q.text.trim(),
-          options:
-            q.type === 'true_false'
-              ? ['صح', 'خطأ']
-              : q.options.map((o) => o.trim()),
-          explanation: q.explanation?.trim() ?? '',
-        })),
+        questions: questions.map((q) => {
+          if (q.type === 'true_false') {
+            return {
+              ...q,
+              text: q.text.trim(),
+              options: ['صح', 'خطأ'],
+              explanation: q.explanation?.trim() ?? '',
+            };
+          }
+          if (isTextQuestion(q)) {
+            return {
+              ...q,
+              text: q.text.trim(),
+              options: [],
+              correctIndex: 0,
+              answerText: (q.answerText ?? '').trim(),
+              acceptedAnswers: (q.acceptedAnswers ?? [])
+                .map((a) => a.trim())
+                .filter(Boolean),
+              explanation: q.explanation?.trim() ?? '',
+            };
+          }
+          return {
+            ...q,
+            text: q.text.trim(),
+            options: q.options.map((o) => o.trim()),
+            explanation: q.explanation?.trim() ?? '',
+          };
+        }),
         lessonPageIds:
           savedPageIds.length > 0 ? savedPageIds : editingHomework?.lessonPageIds,
         lessonPageCount:
@@ -478,7 +499,7 @@ export function HomeworkBuilder({
               {editingHomework ? 'تعديل الواجب' : 'إنشاء واجب جديد'}
             </h2>
             <p className="text-sm text-slate-600">
-              ارفع عدة صفحات من الدرس ليقرأها الذكاء الاصطناعي معاً، أو أضف أسئلة يدوياً.
+              استخرج النص من صفحات الكتاب داخل المتصفح (بدون إنترنت أو مفتاح أو ذكاء اصطناعي) أو أضف أسئلة يدوياً.
             </p>
           </div>
         </div>
@@ -569,14 +590,14 @@ export function HomeworkBuilder({
                 className="w-28 min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base font-bold text-slate-900 text-center tabular-nums focus:border-blue-600 focus:outline-none"
               />
               <span className="text-sm text-slate-600">
-                مثال: {toAr(performanceGrade)} من {toAr(performanceGrade)} عند الإنجاز، مع تصنيف جودة تلقائي حسب الإجابات الصحيحة.
+                مثال: {toAr(performanceGrade)} من {toAr(performanceGrade)} عند الإنجاز، مع تصحيح تلقائي حسب إجاباتك.
               </span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Multi-Page Book Upload OR Manual Question Switcher */}
+      {/* Multi-Page OCR + Rule-based OR Manual Question Switcher */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h3 className="text-lg font-bold text-slate-900">
@@ -593,7 +614,7 @@ export function HomeworkBuilder({
               }`}
             >
               <Images className="h-4 w-4" />
-              <span>صفحات الكتاب ({toAr(lessonPages.length)})</span>
+              <span>صور ونص الدرس ({toAr(lessonPages.length)})</span>
             </button>
             <button
               type="button"
@@ -605,7 +626,7 @@ export function HomeworkBuilder({
               }`}
             >
               <Plus className="h-4 w-4" />
-              <span>سؤال يدوي</span>
+              <span>إضافة يدوية سريعة</span>
             </button>
           </div>
         </div>
@@ -634,7 +655,7 @@ export function HomeworkBuilder({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
-                disabled={generating || lessonPages.length >= MAX_LESSON_PAGES}
+                disabled={ocrRunning || lessonPages.length >= MAX_LESSON_PAGES}
                 onClick={() => galleryInputRef.current?.click()}
                 className="min-h-[60px] rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/60 hover:bg-blue-50 px-5 flex items-center justify-center gap-2.5 text-base font-bold text-blue-900 transition-colors disabled:opacity-50"
               >
@@ -643,7 +664,7 @@ export function HomeworkBuilder({
               </button>
               <button
                 type="button"
-                disabled={generating || lessonPages.length >= MAX_LESSON_PAGES}
+                disabled={ocrRunning || lessonPages.length >= MAX_LESSON_PAGES}
                 onClick={() => cameraInputRef.current?.click()}
                 className="min-h-[60px] rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 hover:bg-emerald-50 px-5 flex items-center justify-center gap-2.5 text-base font-bold text-emerald-900 transition-colors disabled:opacity-50"
               >
@@ -653,7 +674,7 @@ export function HomeworkBuilder({
             </div>
 
             <p className="text-xs sm:text-sm text-slate-500 tabular-nums">
-              أضف حتى {toAr(MAX_LESSON_PAGES)} صفحة للدرس الواحد ({toAr(lessonPages.length)} / {toAr(MAX_LESSON_PAGES)} مضافة). ستُحفظ جميع الصفحات مع الواجب ليتمكن الطالب من تصفحها بالسحب.
+              أضف حتى {toAr(MAX_LESSON_PAGES)} صفحة للدرس الواحد ({toAr(lessonPages.length)} / {toAr(MAX_LESSON_PAGES)} مضافة). ستُعرض جميع الصفحات للطالب كمرجع أثناء الحل.
             </p>
 
             {/* Thumbnails Gallery with Reorder / Delete / Zoom */}
@@ -685,7 +706,7 @@ export function HomeworkBuilder({
                     <div className="flex items-center justify-between gap-1 p-1.5 bg-white border-t border-slate-100">
                       <button
                         type="button"
-                        disabled={idx === 0 || generating}
+                        disabled={idx === 0 || ocrRunning}
                         onClick={() => moveLessonPage(idx, -1)}
                         className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-30"
                         title="تقديم الصفحة"
@@ -695,7 +716,7 @@ export function HomeworkBuilder({
                       </button>
                       <button
                         type="button"
-                        disabled={generating}
+                        disabled={ocrRunning}
                         onClick={() => deleteLessonPageItem(page.id)}
                         className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-30"
                         title="حذف الصفحة"
@@ -705,7 +726,7 @@ export function HomeworkBuilder({
                       </button>
                       <button
                         type="button"
-                        disabled={idx === lessonPages.length - 1 || generating}
+                        disabled={idx === lessonPages.length - 1 || ocrRunning}
                         onClick={() => moveLessonPage(idx, 1)}
                         className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-30"
                         title="تأخير الصفحة"
@@ -719,52 +740,13 @@ export function HomeworkBuilder({
               </div>
             )}
 
-            {/* Question Count + Hint + Generate All Button */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                  عدد الأسئلة المطلوبة من كامل الدرس
-                </label>
-                <div className="flex items-center gap-1.5">
-                  {[5, 6, 8, 10, 12].map((num) => (
-                    <button
-                      key={num}
-                      type="button"
-                      disabled={generating}
-                      onClick={() => setQuestionCount(num)}
-                      className={`flex-1 min-h-[44px] rounded-xl text-sm sm:text-base font-bold tabular-nums transition-colors ${
-                        questionCount === num
-                          ? 'bg-blue-700 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      {toAr(num)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                  توجيه إضافي (اختياري)
-                </label>
-                <input
-                  type="text"
-                  disabled={generating}
-                  value={subjectHint}
-                  onChange={(e) => setSubjectHint(e.target.value)}
-                  placeholder="مثال: وزّع الأسئلة على جميع صفحات الدرس"
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Generate from ALL pages CTA + Real Progress Bar */}
-            {generating ? (
+            {/* OCR CTA + Progress Bar */}
+            {ocrRunning ? (
               <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 space-y-3">
                 <div className="flex items-center gap-3 text-blue-900">
                   <Loader2 className="h-6 w-6 animate-spin shrink-0" />
-                  <span className="text-base sm:text-lg font-bold">
-                    {progressText || 'جارٍ قراءة صفحات الدرس...'}
+                  <span className="text-sm sm:text-base font-bold">
+                    {progressText || 'جارٍ قراءة النص داخل المتصفح...'}
                   </span>
                 </div>
                 <div className="w-full h-3 rounded-full bg-blue-200 overflow-hidden">
@@ -774,31 +756,40 @@ export function HomeworkBuilder({
                   />
                 </div>
                 <div className="text-xs sm:text-sm text-blue-800 tabular-nums">
-                  التقدم: {toAr(progressPercent)}٪ — يتم تحليل جميع الصفحات معاً كدرس واحد
+                  التقدم: {toAr(progressPercent)}٪ — يتم الاستخراج داخل متصفحك مجاناً وبدون أي مفتاح أو خادم
                 </div>
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={lessonPages.length === 0}
-                onClick={handleGenerateFromAllPages}
-                className="w-full min-h-[54px] rounded-2xl bg-blue-700 text-white text-base sm:text-lg font-bold hover:bg-blue-800 disabled:opacity-50 shadow-xs transition-colors flex items-center justify-center gap-2"
-              >
-                <Sparkles className="h-5 w-5" />
-                <span>
-                  توليد الأسئلة من جميع الصفحات ({toAr(lessonPages.length)})
-                </span>
-              </button>
+              lessonPages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExtractTextWithOcr}
+                  className="w-full min-h-[54px] rounded-2xl bg-blue-700 text-white text-base sm:text-lg font-bold hover:bg-blue-800 shadow-xs transition-colors flex items-center justify-center gap-2"
+                >
+                  <ScanText className="h-5 w-5" />
+                  <span>
+                    قراءة النص من الصور داخل المتصفح ({toAr(lessonPages.length)})
+                  </span>
+                </button>
+              )
             )}
 
-            {aiError && (
+            {ocrError && (
               <div
                 role="alert"
-                className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+                className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 leading-relaxed"
               >
-                {aiError}
+                {ocrError}
               </div>
             )}
+
+            {/* Rule-based text -> tap word/number -> 3 question types */}
+            <RuleQuestionPanel
+              lessonText={lessonText}
+              onChangeLessonText={setLessonText}
+              onAddQuestions={addGeneratedQuestions}
+              onNotify={onNotify}
+            />
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -808,7 +799,7 @@ export function HomeworkBuilder({
               className="min-h-[56px] rounded-2xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-900 px-5 flex items-center justify-center gap-2 text-base font-bold transition-colors"
             >
               <Plus className="h-5 w-5" />
-              <span>إضافة سؤال اختيار من متعدد ({toAr(4)} خيارات)</span>
+              <span>اختيار من متعدد ({toAr(4)} خيارات)</span>
             </button>
             <button
               type="button"
@@ -816,7 +807,23 @@ export function HomeworkBuilder({
               className="min-h-[56px] rounded-2xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 px-5 flex items-center justify-center gap-2 text-base font-bold transition-colors"
             >
               <Plus className="h-5 w-5" />
-              <span>إضافة سؤال صح أو خطأ</span>
+              <span>صح أو خطأ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => addManualQuestion('fill_blank')}
+              className="min-h-[56px] rounded-2xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-900 px-5 flex items-center justify-center gap-2 text-base font-bold transition-colors"
+            >
+              <Plus className="h-5 w-5" />
+              <span>أكمل الفراغ (___)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => addManualQuestion('short_answer')}
+              className="min-h-[56px] rounded-2xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-900 px-5 flex items-center justify-center gap-2 text-base font-bold transition-colors"
+            >
+              <Plus className="h-5 w-5" />
+              <span>إجابة قصيرة</span>
             </button>
           </div>
         )}
@@ -832,28 +839,26 @@ export function HomeworkBuilder({
             </h3>
           </div>
           {questions.length > 0 && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => addManualQuestion('mcq')}
-                className="min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 whitespace-nowrap"
-              >
-                + اختيار من متعدد
-              </button>
-              <button
-                type="button"
-                onClick={() => addManualQuestion('true_false')}
-                className="min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 whitespace-nowrap"
-              >
-                + صح أو خطأ
-              </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['mcq', 'true_false', 'fill_blank', 'short_answer'] as const).map(
+                (t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => addManualQuestion(t)}
+                    className="min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    + {QUESTION_TYPE_LABELS[t]}
+                  </button>
+                )
+              )}
             </div>
           )}
         </div>
 
         {questions.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500 text-base">
-            لا توجد أسئلة بعد. أضف صفحات الدرس وولّد الأسئلة منها أو أضف سؤالاً يدوياً للبدء.
+            لا توجد أسئلة بعد. استخرج نص الدرس واضغط على أي كلمة أو رقم، أو أضف سؤالاً يدوياً للبدء.
           </div>
         ) : (
           <div className="space-y-4">
@@ -868,35 +873,30 @@ export function HomeworkBuilder({
                       {toAr(index + 1)}
                     </span>
                     <span className="text-sm font-semibold text-slate-500">
-                      {q.source === 'ai' ? 'مولّد من صفحات الدرس' : 'سؤال يدوي'}
+                      {q.source === 'bank'
+                        ? 'من بنك الأسئلة'
+                        : q.source === 'rule' || q.source === 'ocr'
+                        ? 'مولّد من نص الدرس'
+                        : q.source === 'ai'
+                        ? 'سؤال سابق'
+                        : 'سؤال يدوي'}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <div className="flex rounded-lg bg-slate-100 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => switchQuestionType(q, 'mcq')}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-bold whitespace-nowrap ${
-                          q.type === 'mcq'
-                            ? 'bg-white text-blue-700 shadow-xs'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        اختيار متعدد
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => switchQuestionType(q, 'true_false')}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-bold whitespace-nowrap ${
-                          q.type === 'true_false'
-                            ? 'bg-white text-emerald-700 shadow-xs'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        صح / خطأ
-                      </button>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label="نوع السؤال"
+                      value={q.type}
+                      onChange={(e) =>
+                        switchQuestionType(q, e.target.value as QuestionType)
+                      }
+                      className="min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs sm:text-sm font-bold text-slate-800 focus:border-blue-600 focus:outline-none"
+                    >
+                      <option value="mcq">اختيار متعدد</option>
+                      <option value="true_false">صح أو خطأ</option>
+                      <option value="fill_blank">أكمل الفراغ</option>
+                      <option value="short_answer">إجابة قصيرة</option>
+                    </select>
                     <button
                       type="button"
                       disabled={index === 0}
@@ -928,22 +928,29 @@ export function HomeworkBuilder({
 
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                    نص السؤال
+                    {q.type === 'fill_blank'
+                      ? 'نص الجملة (ضع ___ مكان الفراغ)'
+                      : 'نص السؤال'}
                   </label>
                   <textarea
                     rows={2}
                     value={q.text}
                     onChange={(e) => updateQuestion(q.id, { text: e.target.value })}
-                    placeholder="اكتب نص السؤال بوضوح هنا..."
+                    placeholder={
+                      q.type === 'fill_blank'
+                        ? 'مثال: تدور الأرض حول ___ كل سنة.'
+                        : 'اكتب نص السؤال بوضوح هنا...'
+                    }
                     className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
 
-                <div className="space-y-2.5">
-                  <div className="text-sm font-semibold text-slate-700">
-                    الخيارات (اضغط لتحديد الإجابة الصحيحة)
-                  </div>
-                  {q.type === 'true_false' ? (
+                {/* Type-specific Answer Editor */}
+                {q.type === 'true_false' ? (
+                  <div className="space-y-2.5">
+                    <div className="text-sm font-semibold text-slate-700">
+                      الإجابة الصحيحة
+                    </div>
                     <div className="grid grid-cols-2 gap-3">
                       {['صح', 'خطأ'].map((label, optIdx) => {
                         const isCorrect = q.correctIndex === optIdx;
@@ -971,7 +978,12 @@ export function HomeworkBuilder({
                         );
                       })}
                     </div>
-                  ) : (
+                  </div>
+                ) : q.type === 'mcq' ? (
+                  <div className="space-y-2.5">
+                    <div className="text-sm font-semibold text-slate-700">
+                      الخيارات (اضغط لتحديد الإجابة الصحيحة)
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {q.options.map((opt, optIdx) => {
                         const isCorrect = q.correctIndex === optIdx;
@@ -1015,8 +1027,44 @@ export function HomeworkBuilder({
                         );
                       })}
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-semibold text-emerald-800 mb-1.5">
+                        الإجابة الصحيحة (للتصحيح التلقائي)
+                      </label>
+                      <input
+                        type="text"
+                        value={q.answerText ?? ''}
+                        onChange={(e) =>
+                          updateQuestion(q.id, { answerText: e.target.value })
+                        }
+                        placeholder="مثال: الشمس"
+                        className="w-full min-h-[48px] rounded-xl border-2 border-emerald-300 bg-emerald-50/40 px-4 text-base font-bold text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                        إجابات بديلة مقبولة (اختياري، مفصولة بفاصلة)
+                      </label>
+                      <input
+                        type="text"
+                        value={(q.acceptedAnswers ?? []).join('، ')}
+                        onChange={(e) =>
+                          updateQuestion(q.id, {
+                            acceptedAnswers: e.target.value
+                              .split(/[،,]/)
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        placeholder="مثال: نجم الشمس، شمس"
+                        className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">
@@ -1028,7 +1076,7 @@ export function HomeworkBuilder({
                     onChange={(e) =>
                       updateQuestion(q.id, { explanation: e.target.value })
                     }
-                    placeholder="مثال: لأن النبات ينمو ويتنفس ويحتاج إلى ماء وضوء."
+                    placeholder="مثال: لأن الأرض تدور حول الشمس دورة كاملة كل سنة."
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm sm:text-base text-slate-800 focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -1078,51 +1126,6 @@ export function HomeworkBuilder({
         initialIndex={previewIndex ?? 0}
         onClose={() => setPreviewIndex(null)}
       />
-
-      {/* Missing Gemini API key popup */}
-      {missingKeyModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="missing-key-title"
-          onClick={() => setMissingKeyModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-slate-200 text-center space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3
-              id="missing-key-title"
-              className="text-xl font-extrabold text-slate-900"
-            >
-              أضف مفتاح Gemini أولاً
-            </h3>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              لقراءة صفحات الدرس وتوليد الأسئلة تلقائياً، أضف مفتاحك من صفحة الإعدادات.
-            </p>
-            <div className="flex flex-col gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setMissingKeyModalOpen(false);
-                  onOpenSettings?.();
-                }}
-                className="w-full min-h-[48px] rounded-xl bg-blue-700 px-5 text-base font-bold text-white hover:bg-blue-800 transition-colors"
-              >
-                الذهاب للإعدادات
-              </button>
-              <button
-                type="button"
-                onClick={() => setMissingKeyModalOpen(false)}
-                className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-white px-5 text-base font-bold text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                إلغاء
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

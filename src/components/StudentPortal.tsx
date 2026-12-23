@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   Clock,
-  LogOut,
   Search,
   Star,
   Trophy,
@@ -18,17 +17,24 @@ import {
 import { Classroom, Homework, Reminder, Student, Submission } from '../types';
 import {
   computeSubmissionResult,
+  countAnsweredQuestions,
   createId,
   formatArabicDateTime,
+  getCorrectAnswerDisplay,
   getHomeworkTimeState,
   getOptionLetterArabic,
+  getStudentAnswerDisplay,
+  isQuestionAnswered,
+  isQuestionCorrect,
+  isTextQuestion,
   normalizeClassCode,
   QUALITY_META,
+  QUESTION_TYPE_LABELS,
   sortSubmissionsForLeaderboard,
   toAr,
   toArPercent,
 } from '../lib/arabic';
-import { BrandMark, ConfirmDialog, QualityBadge } from './UI';
+import { BrandMark, ConfirmDialog, DeveloperFooter, QualityBadge } from './UI';
 import { LessonPagesViewer } from './LessonPagesViewer';
 
 export function StudentPortal({
@@ -36,8 +42,8 @@ export function StudentPortal({
   homeworks,
   submissions,
   reminders,
-  initialSession,
-  onSaveSession,
+  initialClassCode = '',
+  onAddStudentToClass,
   onUpsertSubmission,
   onExitToRole,
   onNotify,
@@ -46,33 +52,33 @@ export function StudentPortal({
   homeworks: Homework[];
   submissions: Submission[];
   reminders: Reminder[];
-  initialSession?: { classCode: string; studentId: string } | null;
-  onSaveSession: (session: { classCode: string; studentId: string } | null) => void;
+  initialClassCode?: string;
+  onAddStudentToClass?: (classId: string, name: string) => Student | null;
   onUpsertSubmission: (submission: Submission) => void;
   onExitToRole: () => void;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
 }) {
-  const initialClass = initialSession
-    ? classes.find(
-        (c) => normalizeClassCode(c.code) === normalizeClassCode(initialSession.classCode)
-      ) ?? null
-    : null;
-  const initialStudent =
-    initialClass && initialSession
-      ? initialClass.students.find((s) => s.id === initialSession.studentId) ?? null
-      : null;
-
-  const [codeInput, setCodeInput] = useState(initialSession?.classCode ?? '');
+  const [codeInput, setCodeInput] = useState(initialClassCode);
+  const [studentNameInput, setStudentNameInput] = useState('');
   const [codeError, setCodeError] = useState('');
-  const [selectedClass, setSelectedClass] = useState<Classroom | null>(initialClass);
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(initialStudent);
+  const [selectedClass, setSelectedClass] = useState<Classroom | null>(null);
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [nameSearch, setNameSearch] = useState('');
+  const [newStudentName, setNewStudentName] = useState('');
 
   const [activeHomeworkId, setActiveHomeworkId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'quiz' | 'result' | 'leaderboard'>('quiz');
   const [questionIndex, setQuestionIndex] = useState(0);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [lessonViewerOpen, setLessonViewerOpen] = useState(false);
+
+  const liveSelectedClass = useMemo(
+    () =>
+      selectedClass
+        ? classes.find((c) => c.id === selectedClass.id) ?? selectedClass
+        : null,
+    [classes, selectedClass]
+  );
 
   const classHomeworks = useMemo(() => {
     if (!selectedClass) return [];
@@ -140,10 +146,22 @@ export function StudentPortal({
     }
     const found = classes.find((c) => normalizeClassCode(c.code) === normalized);
     if (!found) {
-      setCodeError(
-        'لم نعثر على فصل بهذا الرمز. تأكد من كتابة الرمز بشكل صحيح أو جرّب DEMO12.'
-      );
+      setCodeError('لم نعثر على فصل بهذا الرمز. تأكد من كتابة الرمز بشكل صحيح.');
       return;
+    }
+    const cleanName = studentNameInput.trim();
+    if (cleanName) {
+      const existing = found.students.find(
+        (s) => s.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      const student =
+        existing ?? (onAddStudentToClass ? onAddStudentToClass(found.id, cleanName) : null);
+      if (student) {
+        setSelectedClass(found);
+        setSelectedStudent(student);
+        onNotify(`مرحباً يا ${student.name}!`, 'success');
+        return;
+      }
     }
     setSelectedClass(found);
     setSelectedStudent(null);
@@ -153,21 +171,36 @@ export function StudentPortal({
   const handlePickStudent = (student: Student) => {
     if (!selectedClass) return;
     setSelectedStudent(student);
-    onSaveSession({ classCode: selectedClass.code, studentId: student.id });
+    setStudentNameInput(student.name);
+    onNotify(`مرحباً يا ${student.name}!`, 'success');
+  };
+
+  const handleJoinByName = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!liveSelectedClass || !onAddStudentToClass) return;
+    const clean = newStudentName.trim();
+    if (!clean) {
+      onNotify('يرجى كتابة اسمك أولاً.', 'info');
+      return;
+    }
+    const student = onAddStudentToClass(liveSelectedClass.id, clean);
+    if (!student) return;
+    setNewStudentName('');
+    setStudentNameInput(student.name);
+    setSelectedStudent(student);
     onNotify(`مرحباً يا ${student.name}!`, 'success');
   };
 
   const handleSwitchStudent = () => {
     setSelectedStudent(null);
     setActiveHomeworkId(null);
-    onSaveSession(null);
+    setStudentNameInput('');
   };
 
   const handleChangeClass = () => {
     setSelectedClass(null);
     setSelectedStudent(null);
     setActiveHomeworkId(null);
-    onSaveSession(null);
   };
 
   const openHomework = (hw: Homework) => {
@@ -230,6 +263,36 @@ export function StudentPortal({
     });
   };
 
+  const handleTextAnswerChange = (questionId: string, value: string) => {
+    if (!activeHomework || !selectedStudent || !selectedClass) return;
+    if (activeSubmission?.status === 'submitted') return;
+
+    const now = new Date().toISOString();
+    const baseSub: Submission = activeSubmission ?? {
+      id: createId('sub'),
+      homeworkId: activeHomework.id,
+      classId: selectedClass.id,
+      studentId: selectedStudent.id,
+      answers: {},
+      textAnswers: {},
+      currentIndex: questionIndex,
+      status: 'in_progress',
+      startedAt: now,
+      updatedAt: now,
+    };
+
+    const nextTextAnswers = {
+      ...(baseSub.textAnswers ?? {}),
+      [questionId]: value,
+    };
+    onUpsertSubmission({
+      ...baseSub,
+      textAnswers: nextTextAnswers,
+      currentIndex: questionIndex,
+      updatedAt: now,
+    });
+  };
+
   const goToQuestion = (nextIdx: number) => {
     if (!activeHomework) return;
     const clamped = Math.max(
@@ -248,7 +311,11 @@ export function StudentPortal({
 
   const handleSubmitAttempt = () => {
     if (!activeHomework) return;
-    const answeredCount = Object.keys(activeSubmission?.answers ?? {}).length;
+    const answeredCount = countAnsweredQuestions(
+      activeHomework,
+      activeSubmission?.answers ?? {},
+      activeSubmission?.textAnswers
+    );
     if (answeredCount < activeHomework.questions.length) {
       setConfirmSubmitOpen(true);
       return;
@@ -259,7 +326,8 @@ export function StudentPortal({
   const finalizeSubmission = () => {
     if (!activeHomework || !selectedStudent || !selectedClass) return;
     const answers = activeSubmission?.answers ?? {};
-    const computed = computeSubmissionResult(activeHomework, answers);
+    const textAnswers = activeSubmission?.textAnswers ?? {};
+    const computed = computeSubmissionResult(activeHomework, answers, textAnswers);
     const now = new Date().toISOString();
 
     const finalSub: Submission = {
@@ -268,6 +336,7 @@ export function StudentPortal({
       classId: selectedClass.id,
       studentId: selectedStudent.id,
       answers,
+      textAnswers,
       currentIndex: activeHomework.questions.length - 1,
       status: 'submitted',
       startedAt: activeSubmission?.startedAt ?? now,
@@ -305,27 +374,53 @@ export function StudentPortal({
               <BookOpen className="h-8 w-8" />
             </div>
             <h1 className="mt-5 text-2xl sm:text-3xl font-extrabold text-slate-900">
-              أهلاً بك يا بطل!
+              حل الواجب
             </h1>
             <p className="mt-2 text-base text-slate-600">
-              أدخل رمز الفصل الذي أعطاك إياه المعلم لتبدأ حل واجباتك.
+              أدخل رمز الفصل واسمك للبدء فوراً.
             </p>
 
-            <form onSubmit={handleFindClass} className="mt-7 space-y-4">
-              <input
-                type="text"
-                dir="ltr"
-                autoFocus
-                autoCapitalize="characters"
-                autoCorrect="off"
-                value={codeInput}
-                onChange={(e) => {
-                  setCodeInput(e.target.value);
-                  if (codeError) setCodeError('');
-                }}
-                placeholder="DEMO12"
-                className="w-full min-h-[60px] rounded-2xl border-2 border-slate-300 bg-slate-50 px-4 text-center text-2xl font-extrabold tracking-[0.2em] text-slate-900 uppercase focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
-              />
+            <form onSubmit={handleFindClass} className="mt-7 space-y-4 text-right">
+              <div>
+                <label
+                  htmlFor="student-class-code"
+                  className="block text-sm font-bold text-slate-700 mb-1.5"
+                >
+                  رمز الفصل
+                </label>
+                <input
+                  id="student-class-code"
+                  type="text"
+                  dir="ltr"
+                  autoFocus
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  value={codeInput}
+                  onChange={(e) => {
+                    setCodeInput(e.target.value);
+                    if (codeError) setCodeError('');
+                  }}
+                  placeholder="مثال: 1234"
+                  className="w-full min-h-[56px] rounded-2xl border-2 border-slate-300 bg-slate-50 px-4 text-center text-2xl font-extrabold tracking-[0.2em] text-slate-900 uppercase focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="student-full-name"
+                  className="block text-sm font-bold text-slate-700 mb-1.5"
+                >
+                  اسم الطالب
+                </label>
+                <input
+                  id="student-full-name"
+                  type="text"
+                  value={studentNameInput}
+                  onChange={(e) => setStudentNameInput(e.target.value)}
+                  placeholder="اكتب اسمك الكامل"
+                  className="w-full min-h-[52px] rounded-2xl border-2 border-slate-300 bg-slate-50 px-4 text-base font-bold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
 
               {codeError && (
                 <div
@@ -338,32 +433,23 @@ export function StudentPortal({
 
               <button
                 type="submit"
-                className="w-full min-h-[56px] rounded-2xl bg-blue-700 text-white text-lg font-bold hover:bg-blue-800 shadow-xs transition-colors"
+                className="w-full min-h-[56px] rounded-2xl bg-emerald-600 text-white text-lg font-bold hover:bg-emerald-700 shadow-xs transition-colors"
               >
-                دخول إلى الفصل
+                ابدأ الحل
               </button>
             </form>
-
-            {classes.length > 0 && (
-              <div className="mt-6 pt-5 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setCodeInput(classes[0].code)}
-                  className="text-sm font-semibold text-blue-700 hover:underline"
-                >
-                  استخدم رمز الفصل التجريبي: {classes[0].code}
-                </button>
-              </div>
-            )}
           </div>
         </main>
+
+        <DeveloperFooter variant="compact" />
       </div>
     );
   }
 
-  // SCREEN 2: Select Student Name
+  // SCREEN 2: Select Student Name or Enter Name directly
   if (!selectedStudent) {
-    const filtered = selectedClass.students.filter((s) =>
+    const classStudents = liveSelectedClass?.students ?? selectedClass.students;
+    const filtered = classStudents.filter((s) =>
       s.name.toLowerCase().includes(nameSearch.trim().toLowerCase())
     );
 
@@ -396,14 +482,39 @@ export function StudentPortal({
         <main className="flex-1 mx-auto w-full max-w-2xl px-4 py-8 space-y-6">
           <div className="text-center">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-              اختر اسمك من القائمة
+              {classStudents.length > 0
+                ? 'اختر اسمك أو اكتب اسمك للبدء'
+                : 'اكتب اسمك للبدء في حل الواجب'}
             </h1>
             <p className="mt-1.5 text-base text-slate-600">
-              اضغط على اسمك لعرض واجباتك ومتابعة الحل من حيث توقفت.
+              {classStudents.length > 0
+                ? 'اضغط على اسمك لعرض واجباتك، أو أضف اسمك مباشرة.'
+                : 'أدخل اسمك الكامل ثم اضغط دخول لعرض واجبات الفصل.'}
             </p>
           </div>
 
-          {selectedClass.students.length > 6 && (
+          {onAddStudentToClass && (
+            <form
+              onSubmit={handleJoinByName}
+              className="rounded-2xl border border-blue-200 bg-white p-4 sm:p-5 flex flex-col sm:flex-row gap-3 shadow-xs"
+            >
+              <input
+                type="text"
+                value={newStudentName}
+                onChange={(e) => setNewStudentName(e.target.value)}
+                placeholder="اكتب اسمك هنا (مثال: محمد العتيبي)"
+                className="flex-1 min-h-[50px] rounded-xl border border-slate-300 bg-slate-50 px-4 text-base font-bold text-slate-900 focus:border-blue-700 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="min-h-[50px] rounded-xl bg-blue-700 hover:bg-blue-800 px-6 text-base font-bold text-white whitespace-nowrap shrink-0 transition-colors"
+              >
+                دخول وحل الواجب
+              </button>
+            </form>
+          )}
+
+          {classStudents.length > 6 && (
             <div className="relative">
               <Search className="h-5 w-5 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -416,28 +527,31 @@ export function StudentPortal({
             </div>
           )}
 
-          {filtered.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
-              لا توجد أسماء مطابقة للبحث.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {filtered.map((student) => (
-                <button
-                  key={student.id}
-                  type="button"
-                  onClick={() => handlePickStudent(student)}
-                  className="min-h-[68px] rounded-2xl border border-slate-200 bg-white px-5 py-4 flex items-center justify-between gap-3 text-right hover:border-blue-600 hover:bg-blue-50/40 active:scale-[0.99] transition-all shadow-xs"
-                >
-                  <span className="text-lg font-bold text-slate-900 truncate">
-                    {student.name}
-                  </span>
-                  <ChevronLeft className="h-5 w-5 text-blue-700 shrink-0" />
-                </button>
-              ))}
-            </div>
-          )}
+          {classStudents.length > 0 &&
+            (filtered.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-500">
+                لا توجد أسماء مطابقة للبحث — يمكنك كتابة اسمك في الحقل أعلاه.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {filtered.map((student) => (
+                  <button
+                    key={student.id}
+                    type="button"
+                    onClick={() => handlePickStudent(student)}
+                    className="min-h-[68px] rounded-2xl border border-slate-200 bg-white px-5 py-4 flex items-center justify-between gap-3 text-right hover:border-blue-600 hover:bg-blue-50/40 active:scale-[0.99] transition-all shadow-xs"
+                  >
+                    <span className="text-lg font-bold text-slate-900 truncate">
+                      {student.name}
+                    </span>
+                    <ChevronLeft className="h-5 w-5 text-blue-700 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            ))}
         </main>
+
+        <DeveloperFooter variant="compact" />
       </div>
     );
   }
@@ -447,7 +561,12 @@ export function StudentPortal({
     const questions = activeHomework.questions;
     const currentQ = questions[questionIndex] ?? questions[0];
     const answers = activeSubmission?.answers ?? {};
-    const answeredCount = Object.keys(answers).length;
+    const textAnswers = activeSubmission?.textAnswers ?? {};
+    const answeredCount = countAnsweredQuestions(
+      activeHomework,
+      answers,
+      textAnswers
+    );
     const isSubmitted = activeSubmission?.status === 'submitted';
     const progressPercent =
       questions.length > 0
@@ -546,53 +665,96 @@ export function StudentPortal({
               {/* Big readable question card */}
               <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-6">
                 <div className="text-xs font-bold text-blue-700">
-                  {currentQ.type === 'true_false' ? 'صح أو خطأ' : 'اختر الإجابة الصحيحة'}
+                  {QUESTION_TYPE_LABELS[currentQ.type]}
                 </div>
 
                 <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-relaxed">
                   {currentQ.text}
                 </h1>
 
-                <div className="space-y-3">
-                  {currentQ.options.map((opt, optIdx) => {
-                    const isSelected = answers[currentQ.id] === optIdx;
-                    return (
-                      <button
-                        key={optIdx}
-                        type="button"
-                        onClick={() => handleSelectAnswer(currentQ.id, optIdx)}
-                        className={`w-full min-h-[60px] rounded-2xl border-2 px-5 py-3.5 text-right flex items-center gap-3.5 transition-all active:scale-[0.99] ${
-                          isSelected
-                            ? 'border-blue-700 bg-blue-50 text-blue-950 shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        <span
-                          className={`flex h-9 w-9 items-center justify-center rounded-xl text-sm font-extrabold shrink-0 transition-colors ${
+                {isTextQuestion(currentQ) ? (
+                  <div className="space-y-2.5">
+                    <label
+                      htmlFor={`ans-${currentQ.id}`}
+                      className="block text-sm font-bold text-slate-700"
+                    >
+                      {currentQ.type === 'fill_blank'
+                        ? 'اكتب الكلمة أو الرقم المناسب لإكمال الفراغ:'
+                        : 'اكتب إجابتك القصيرة هنا:'}
+                    </label>
+                    <input
+                      id={`ans-${currentQ.id}`}
+                      type="text"
+                      dir="auto"
+                      value={textAnswers[currentQ.id] ?? ''}
+                      onChange={(e) =>
+                        handleTextAnswerChange(currentQ.id, e.target.value)
+                      }
+                      placeholder={
+                        currentQ.type === 'fill_blank'
+                          ? 'مثال: الشمس'
+                          : 'اكتب إجابتك...'
+                      }
+                      className="w-full min-h-[58px] rounded-2xl border-2 border-slate-300 bg-slate-50 px-5 text-lg font-bold text-slate-900 focus:border-blue-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {currentQ.options.map((opt, optIdx) => {
+                      const isSelected = answers[currentQ.id] === optIdx;
+                      return (
+                        <button
+                          key={optIdx}
+                          type="button"
+                          onClick={() => handleSelectAnswer(currentQ.id, optIdx)}
+                          className={`w-full min-h-[60px] rounded-2xl border-2 px-5 py-3.5 text-right flex items-center gap-3.5 transition-all active:scale-[0.99] ${
                             isSelected
-                              ? 'bg-blue-700 text-white'
-                              : 'bg-slate-100 text-slate-600'
+                              ? 'border-blue-700 bg-blue-50 text-blue-950 shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-slate-50'
                           }`}
                         >
-                          {currentQ.type === 'true_false'
-                            ? optIdx === 0
-                              ? '✓'
-                              : '✕'
-                            : getOptionLetterArabic(optIdx)}
-                        </span>
-                        <span className="text-lg font-bold leading-snug">
-                          {opt}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                          <span
+                            className={`flex h-9 w-9 items-center justify-center rounded-xl text-sm font-extrabold shrink-0 transition-colors ${
+                              isSelected
+                                ? 'bg-blue-700 text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {currentQ.type === 'true_false'
+                              ? optIdx === 0
+                                ? '✓'
+                                : '✕'
+                              : getOptionLetterArabic(optIdx)}
+                          </span>
+                          <span className="text-lg font-bold leading-snug">
+                            {opt}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
+
+              {/* Quick reference lesson pages button while solving */}
+              {activeHomework.lessonPageIds &&
+                activeHomework.lessonPageIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setLessonViewerOpen(true)}
+                    className="w-full min-h-[46px] rounded-2xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-900 font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Images className="h-4 w-4" />
+                    <span>
+                      فتح صفحات الدرس للمراجعة ({toAr(activeHomework.lessonPageIds.length)})
+                    </span>
+                  </button>
+                )}
 
               {/* Question dots navigator */}
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {questions.map((q, idx) => {
-                  const answered = answers[q.id] !== undefined;
+                  const answered = isQuestionAnswered(q, answers, textAnswers);
                   const active = idx === questionIndex;
                   return (
                     <button
@@ -716,9 +878,9 @@ export function StudentPortal({
                   التصحيح والتغذية الراجعة
                 </h2>
                 {questions.map((q, idx) => {
-                  const chosen = answers[q.id];
-                  const answered = chosen !== undefined;
-                  const isCorrect = answered && chosen === q.correctIndex;
+                  const isCorrect = isQuestionCorrect(q, answers, textAnswers);
+                  const studentDisplay = getStudentAnswerDisplay(q, answers, textAnswers);
+                  const correctDisplay = getCorrectAnswerDisplay(q);
                   return (
                     <div
                       key={q.id}
@@ -747,14 +909,14 @@ export function StudentPortal({
                               isCorrect ? 'text-emerald-800' : 'text-red-800'
                             }`}
                           >
-                            {answered ? q.options[chosen] : 'لم تُجب'}
+                            {studentDisplay}
                           </span>
                         </div>
                         {!isCorrect && (
                           <div>
                             <span className="text-slate-600">الإجابة الصحيحة:</span>{' '}
                             <span className="font-bold text-emerald-800">
-                              {q.options[q.correctIndex]}
+                              {correctDisplay}
                             </span>
                           </div>
                         )}
@@ -799,7 +961,7 @@ export function StudentPortal({
                   </div>
                 ) : (
                   leaderboardSubs.map((sub, idx) => {
-                    const stu = selectedClass.students.find(
+                    const stu = (liveSelectedClass?.students ?? selectedClass.students).find(
                       (s) => s.id === sub.studentId
                     );
                     const isMe = stu?.id === selectedStudent.id;
@@ -855,6 +1017,8 @@ export function StudentPortal({
           )}
         </main>
 
+        <DeveloperFooter variant="compact" />
+
         <ConfirmDialog
           open={confirmSubmitOpen}
           title="بعض الأسئلة لم تُجب عنها بعد"
@@ -866,7 +1030,7 @@ export function StudentPortal({
           onCancel={() => {
             setConfirmSubmitOpen(false);
             const firstUnanswered = questions.findIndex(
-              (q) => answers[q.id] === undefined
+              (q) => !isQuestionAnswered(q, answers, textAnswers)
             );
             if (firstUnanswered >= 0) {
               goToQuestion(firstUnanswered);
@@ -907,7 +1071,7 @@ export function StudentPortal({
             onClick={handleSwitchStudent}
             className="inline-flex items-center gap-1.5 min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
-            <LogOut className="h-4 w-4" />
+            <ArrowRight className="h-4 w-4" />
             <span>تبديل الطالب</span>
           </button>
         </div>
@@ -972,7 +1136,11 @@ export function StudentPortal({
               const isSolved = sub?.status === 'submitted';
               const isInProgress = sub?.status === 'in_progress';
               const timeState = getHomeworkTimeState(hw);
-              const answeredCount = Object.keys(sub?.answers ?? {}).length;
+              const answeredCount = countAnsweredQuestions(
+                hw,
+                sub?.answers ?? {},
+                sub?.textAnswers
+              );
 
               return (
                 <button
@@ -1058,6 +1226,8 @@ export function StudentPortal({
           </div>
         )}
       </main>
+
+      <DeveloperFooter variant="compact" />
     </div>
   );
 }

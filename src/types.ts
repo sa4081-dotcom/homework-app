@@ -1,4 +1,4 @@
-export type QuestionType = 'mcq' | 'true_false';
+export type QuestionType = 'mcq' | 'true_false' | 'fill_blank' | 'short_answer';
 
 export interface Question {
   id: string;
@@ -6,8 +6,39 @@ export interface Question {
   text: string;
   options: string[];
   correctIndex: number;
+  answerText?: string; // canonical answer for fill_blank & short_answer
+  acceptedAnswers?: string[]; // optional alternative accepted answers
   explanation?: string;
-  source?: 'ai' | 'manual';
+  source?: 'bank' | 'ocr' | 'rule' | 'manual' | 'ai';
+}
+
+export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface QuestionBank {
+  id: string;
+  subject: string; // مثال: الدراسات الإسلامية
+  grade: string; // مثال: الأول المتوسط
+  semester: string; // مثال: الفصل الدراسي الأول
+  sections: string[]; // مثال: ['التوحيد', 'التفسير', 'الحديث', 'الفقه']
+  isDefault?: boolean;
+  createdAt: string;
+}
+
+export interface BankQuestion {
+  id: string;
+  bankId: string;
+  section: string;
+  unit: string;
+  lesson: string;
+  type: QuestionType;
+  text: string;
+  options: string[];
+  correctIndex: number;
+  answerText?: string;
+  acceptedAnswers?: string[];
+  difficulty: QuestionDifficulty;
+  explanation?: string;
+  createdAt: string;
 }
 
 export interface Student {
@@ -46,7 +77,8 @@ export interface Submission {
   homeworkId: string;
   classId: string;
   studentId: string;
-  answers: Record<string, number>; // questionId -> selected option index
+  answers: Record<string, number>; // questionId -> selected option index (mcq / true_false)
+  textAnswers?: Record<string, string>; // questionId -> typed answer (fill_blank / short_answer)
   currentIndex: number; // last viewed question for resume
   status: 'in_progress' | 'submitted';
   startedAt: string;
@@ -70,11 +102,10 @@ export interface Reminder {
 }
 
 export interface TeacherProfile {
-  email: string;
   name: string;
-  schoolName: string;
-  passwordSalt?: string;
-  passwordHash?: string;
+  email: string;
+  passwordSalt: string;
+  passwordHash: string;
 }
 
 export interface ReportSettings {
@@ -86,14 +117,12 @@ export interface ReportSettings {
 export interface AppData {
   version: number;
   teachers: TeacherProfile[];
-  currentTeacherEmail: string | null;
+  currentTeacher: string | null;
   classes: Classroom[];
   homeworks: Homework[];
   submissions: Submission[];
   reminders: Reminder[];
   reportSettings: ReportSettings;
-  lastStudentSession?: {
-    classCode: string;
-    studentId: string;
-  } | null;
+  questionBanks?: QuestionBank[];
+  bankQuestions?: BankQuestion[];
 }

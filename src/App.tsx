@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppData, Submission, TeacherProfile } from './types';
+import { AppData, Student, Submission, TeacherProfile } from './types';
+import { createId } from './lib/arabic';
 import { createDemoData, loadAppData, saveAppData } from './lib/store';
 import { RoleSelector } from './components/RoleSelector';
 import { TeacherAuth } from './components/TeacherAuth';
@@ -51,41 +52,40 @@ export default function App() {
     setData((prev) => updater(prev));
   }, []);
 
+  const currentTeacher = data.currentTeacher
+    ? data.teachers.find(
+        (t) => t.email.toLowerCase() === data.currentTeacher!.toLowerCase()
+      ) ?? null
+    : null;
+
   const handleTeacherAuthSuccess = (
     teacher: TeacherProfile,
-    isNewOrUpdated: boolean
+    isNew: boolean
   ) => {
     setData((prev) => {
       const exists = prev.teachers.some(
         (t) => t.email.toLowerCase() === teacher.email.toLowerCase()
       );
-      const nextTeachers = exists
-        ? prev.teachers.map((t) =>
-            t.email.toLowerCase() === teacher.email.toLowerCase()
-              ? teacher
-              : t
-          )
-        : isNewOrUpdated
+      const nextTeachers = isNew && !exists
         ? [...prev.teachers, teacher]
         : prev.teachers;
 
       return {
         ...prev,
         teachers: nextTeachers,
-        currentTeacherEmail: teacher.email,
+        currentTeacher: teacher.email,
         reportSettings: {
           ...prev.reportSettings,
           teacherName: prev.reportSettings.teacherName || teacher.name,
-          schoolName: prev.reportSettings.schoolName || teacher.schoolName,
         },
       };
     });
     setScreen('teacher_app');
-    notify(`مرحباً ${teacher.name || 'بك'}!`, 'success');
+    notify(`مرحباً، ${teacher.name}`, 'success');
   };
 
   const handleTeacherLogout = () => {
-    setData((prev) => ({ ...prev, currentTeacherEmail: null }));
+    setData((prev) => ({ ...prev, currentTeacher: null }));
     setScreen('role');
   };
 
@@ -108,15 +108,32 @@ export default function App() {
     });
   }, []);
 
-  const handleSaveStudentSession = useCallback(
-    (session: { classCode: string; studentId: string } | null) => {
-      setData((prev) => ({ ...prev, lastStudentSession: session }));
+  const handleAddStudentToClass = useCallback(
+    (classId: string, rawName: string): Student | null => {
+      const cleanName = rawName.trim();
+      if (!cleanName) return null;
+      const existingClass = data.classes.find((c) => c.id === classId);
+      const duplicate = existingClass?.students.find(
+        (s) => s.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicate) return duplicate;
+
+      const created: Student = { id: createId('stu'), name: cleanName };
+      setData((prev) => ({
+        ...prev,
+        classes: prev.classes.map((c) =>
+          c.id === classId
+            ? { ...c, students: [...c.students, created] }
+            : c
+        ),
+      }));
+      return created;
     },
-    []
+    [data.classes]
   );
 
   const handleSelectTeacher = () => {
-    if (data.currentTeacherEmail) {
+    if (currentTeacher) {
       setScreen('teacher_app');
     } else {
       setScreen('teacher_auth');
@@ -133,21 +150,19 @@ export default function App() {
     setScreen('student_app');
   };
 
-  const demoCode = data.classes[0]?.code;
-
   return (
     <div dir="rtl" className="min-h-[100dvh] bg-slate-50 text-slate-900">
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
 
       {screen === 'role' && (
         <RoleSelector
-          demoCode={demoCode}
           onSelectTeacher={handleSelectTeacher}
           onSelectStudent={handleSelectStudent}
         />
       )}
 
-      {screen === 'teacher_auth' && (
+      {(screen === 'teacher_auth' ||
+        (screen === 'teacher_app' && !currentTeacher)) && (
         <TeacherAuth
           teachers={data.teachers}
           onSuccess={handleTeacherAuthSuccess}
@@ -155,9 +170,10 @@ export default function App() {
         />
       )}
 
-      {screen === 'teacher_app' && (
+      {screen === 'teacher_app' && currentTeacher && (
         <TeacherDashboard
           data={data}
+          teacherName={currentTeacher.name}
           onUpdateData={updateData}
           onLogout={handleTeacherLogout}
           onNotify={notify}
@@ -171,12 +187,8 @@ export default function App() {
           homeworks={data.homeworks}
           submissions={data.submissions}
           reminders={data.reminders}
-          initialSession={
-            studentPreviewCode
-              ? { classCode: studentPreviewCode, studentId: '' }
-              : data.lastStudentSession
-          }
-          onSaveSession={handleSaveStudentSession}
+          initialClassCode={studentPreviewCode ?? ''}
+          onAddStudentToClass={handleAddStudentToClass}
           onUpsertSubmission={handleUpsertSubmission}
           onExitToRole={() => {
             setStudentPreviewCode(null);

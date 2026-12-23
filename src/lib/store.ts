@@ -1,25 +1,41 @@
 import { AppData, Classroom, Homework, Submission, Reminder } from '../types';
 import { computeSubmissionResult, todayIsoDate } from './arabic';
+import {
+  createDefaultIslamicBank,
+  DEFAULT_ISLAMIC_BANK_ID,
+} from './islamicBankSeed';
 
 const STORAGE_KEY = 'al_wajib_al_manzili_v1';
 
-/** Hash a password with a per-user salt using Web Crypto SHA-256 (never store plaintext). */
-export async function hashPassword(password: string, salt?: string): Promise<{
-  salt: string;
-  hash: string;
-}> {
+/** Hash a password with a per-user random salt using Web Crypto SHA-256. */
+export async function hashPassword(
+  password: string,
+  salt?: string
+): Promise<{ salt: string; hash: string }> {
   const chosenSalt =
     salt ??
     Array.from(crypto.getRandomValues(new Uint8Array(16)))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   const encoder = new TextEncoder();
-  const data = encoder.encode(`${chosenSalt}:${password}`);
-  const digest = await crypto.subtle.digest('SHA-256', data);
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    encoder.encode(`${chosenSalt}:${password}`)
+  );
   const hash = Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   return { salt: chosenSalt, hash };
+}
+
+/** Constant-time string comparison for password hash verification. */
+export function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 export function createDemoData(): AppData {
@@ -168,17 +184,12 @@ export function createDemoData(): AppData {
   // and anyone trying the student flow can immediately play as Youssef!
 
   const demoReminder: Reminder[] = [];
+  const defaultIslamic = createDefaultIslamicBank();
 
   return {
     version: 1,
-    teachers: [
-      {
-        email: 'teacher@school.edu',
-        name: 'أ. خالد المنصور',
-        schoolName: 'مدرسة الأمل الابتدائية',
-      },
-    ],
-    currentTeacherEmail: null,
+    teachers: [],
+    currentTeacher: null,
     classes: [demoClass],
     homeworks: [demoHomework],
     submissions: [subSara, subAhmed, subOmar, subNoura],
@@ -188,7 +199,8 @@ export function createDemoData(): AppData {
       teacherName: 'أ. خالد المنصور',
       reportDate: todayIsoDate(),
     },
-    lastStudentSession: null,
+    questionBanks: [defaultIslamic.bank],
+    bankQuestions: defaultIslamic.questions,
   };
 }
 
@@ -206,10 +218,41 @@ export function loadAppData(): AppData {
       saveAppData(seed);
       return seed;
     }
+    const existingBanks = Array.isArray(parsed.questionBanks)
+      ? parsed.questionBanks
+      : [];
+    const existingBankQuestions = Array.isArray(parsed.bankQuestions)
+      ? parsed.bankQuestions
+      : [];
+    const hasDefaultIslamic = existingBanks.some(
+      (b) => b.id === DEFAULT_ISLAMIC_BANK_ID
+    );
+    const defaultSeed = hasDefaultIslamic ? null : createDefaultIslamicBank();
+
+    const validTeachers = Array.isArray(parsed.teachers)
+      ? parsed.teachers.filter(
+          (t) =>
+            t &&
+            typeof t.email === 'string' &&
+            typeof t.name === 'string' &&
+            typeof t.passwordSalt === 'string' &&
+            typeof t.passwordHash === 'string' &&
+            t.passwordSalt.length > 0 &&
+            t.passwordHash.length > 0
+        )
+      : [];
+    const parsedCurrent =
+      typeof parsed.currentTeacher === 'string' &&
+      validTeachers.some(
+        (t) => t.email.toLowerCase() === parsed.currentTeacher!.toLowerCase()
+      )
+        ? parsed.currentTeacher
+        : null;
+
     return {
       version: 1,
-      teachers: Array.isArray(parsed.teachers) ? parsed.teachers : [],
-      currentTeacherEmail: parsed.currentTeacherEmail ?? null,
+      teachers: validTeachers,
+      currentTeacher: parsedCurrent,
       classes: parsed.classes,
       homeworks: parsed.homeworks,
       submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
@@ -219,7 +262,12 @@ export function loadAppData(): AppData {
         teacherName: '',
         reportDate: todayIsoDate(),
       },
-      lastStudentSession: parsed.lastStudentSession ?? null,
+      questionBanks: defaultSeed
+        ? [defaultSeed.bank, ...existingBanks]
+        : existingBanks,
+      bankQuestions: defaultSeed
+        ? [...defaultSeed.questions, ...existingBankQuestions]
+        : existingBankQuestions,
     };
   } catch {
     return createDemoData();

@@ -17,11 +17,14 @@ import {
   Printer,
   BookOpen,
   Settings,
+  Database,
 } from 'lucide-react';
 import {
   AppData,
+  BankQuestion,
   Classroom,
   Homework,
+  Question,
   Reminder,
   ReportSettings,
 } from '../types';
@@ -31,24 +34,30 @@ import {
   toAr,
   toArPercent,
 } from '../lib/arabic';
-import { BrandMark, ConfirmDialog, EmptyState } from './UI';
+import { createDefaultIslamicBank } from '../lib/islamicBankSeed';
+import { BrandMark, ConfirmDialog, DeveloperFooter, EmptyState } from './UI';
 import { TeacherClasses } from './TeacherClasses';
 import { HomeworkBuilder } from './HomeworkBuilder';
 import { TeacherHomeworkDetail } from './TeacherHomeworkDetail';
 import { TeacherReports } from './TeacherReports';
 import { PrintReportPage } from './PrintReportPage';
 import { TeacherSettings } from './TeacherSettings';
+import { QuestionBankView } from './QuestionBankView';
+import { CurriculumBankView } from './CurriculumBankView';
+import { BANK } from '../lib/bank';
 
-type NavTab = 'homeworks' | 'classes' | 'reports' | 'settings';
+type NavTab = 'homeworks' | 'bank' | 'classes' | 'reports' | 'settings';
 
 export function TeacherDashboard({
   data,
+  teacherName,
   onUpdateData,
   onLogout,
   onNotify,
   onPreviewStudent,
 }: {
   data: AppData;
+  teacherName: string;
   onUpdateData: (updater: (prev: AppData) => AppData) => void;
   onLogout: () => void;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
@@ -61,7 +70,13 @@ export function TeacherDashboard({
   const [filterClassId, setFilterClassId] = useState<string>('all');
 
   const [builderOpen, setBuilderOpen] = useState(false);
+  const [bankMode, setBankMode] = useState<'curriculum' | 'custom'>('curriculum');
   const [editingHomework, setEditingHomework] = useState<Homework | null>(null);
+  const [builderDraft, setBuilderDraft] = useState<{
+    title: string;
+    subject: string;
+    questions: Question[];
+  } | null>(null);
   const [activeHomeworkId, setActiveHomeworkId] = useState<string | null>(null);
   const [pendingDeleteHw, setPendingDeleteHw] = useState<Homework | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -176,6 +191,7 @@ export function TeacherDashboard({
     });
     setBuilderOpen(false);
     setEditingHomework(null);
+    setBuilderDraft(null);
     onNotify(
       hw.status === 'published'
         ? `تم نشر واجب "${hw.title}" بنجاح!`
@@ -227,6 +243,52 @@ export function TeacherDashboard({
     onUpdateData((prev) => ({ ...prev, reportSettings }));
   };
 
+  const defaultBankBundle = useMemo(() => createDefaultIslamicBank(), []);
+  const activeBank = data.questionBanks?.[0] ?? defaultBankBundle.bank;
+  const activeBankQuestions = data.bankQuestions ?? defaultBankBundle.questions;
+
+  const handleAddBankQuestions = (items: BankQuestion[]) => {
+    if (items.length === 0) return;
+    onUpdateData((prev) => {
+      const existingBanks =
+        prev.questionBanks && prev.questionBanks.length > 0
+          ? prev.questionBanks
+          : [defaultBankBundle.bank];
+      const existingQuestions =
+        prev.bankQuestions ?? defaultBankBundle.questions;
+      return {
+        ...prev,
+        questionBanks: existingBanks,
+        bankQuestions: [...items, ...existingQuestions],
+      };
+    });
+  };
+
+  const handleDeleteBankQuestion = (id: string) => {
+    onUpdateData((prev) => ({
+      ...prev,
+      bankQuestions: (prev.bankQuestions ?? []).filter((q) => q.id !== id),
+    }));
+    onNotify('تم حذف السؤال من بنك الأسئلة.', 'info');
+  };
+
+  const handleQuickCreateHomeworkFromBank = ({
+    homework,
+    newClass,
+  }: {
+    homework: Homework;
+    newClass?: Classroom;
+  }) => {
+    onUpdateData((prev) => ({
+      ...prev,
+      classes: newClass ? [...prev.classes, newClass] : prev.classes,
+      homeworks: [homework, ...prev.homeworks],
+    }));
+    if (newClass) {
+      setSelectedClassId(newClass.id);
+    }
+  };
+
   const openNewHomework = () => {
     if (data.classes.length === 0) {
       setNav('classes');
@@ -234,14 +296,11 @@ export function TeacherDashboard({
       return;
     }
     setEditingHomework(null);
+    setBuilderDraft(null);
     setBuilderOpen(true);
     setNav('homeworks');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  const currentTeacher = data.teachers.find(
-    (t) => t.email === data.currentTeacherEmail
-  );
 
   if (printState) {
     const printClass =
@@ -309,6 +368,21 @@ export function TeacherDashboard({
               onClick={() => {
                 setBuilderOpen(false);
                 setActiveHomeworkId(null);
+                setNav('bank');
+              }}
+              className={`min-h-[44px] px-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                nav === 'bank'
+                  ? 'border-blue-700 text-blue-700'
+                  : 'border-transparent hover:text-slate-900'
+              }`}
+            >
+              بنك الأسئلة
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBuilderOpen(false);
+                setActiveHomeworkId(null);
                 setNav('classes');
               }}
               className={`min-h-[44px] px-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
@@ -367,11 +441,12 @@ export function TeacherDashboard({
             <button
               type="button"
               onClick={onLogout}
-              className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-3 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 bg-white whitespace-nowrap shrink-0"
               aria-label="تسجيل الخروج"
               title="تسجيل الخروج"
             >
-              <LogOut className="h-5 w-5" />
+              <LogOut className="h-4 w-4" />
+              <span className="hidden sm:inline">تسجيل الخروج</span>
             </button>
           </div>
         </div>
@@ -384,17 +459,14 @@ export function TeacherDashboard({
             classes={data.classes}
             initialClassId={selectedClassId}
             editingHomework={editingHomework}
+            initialDraft={builderDraft}
             onSave={handleSaveHomework}
             onCancel={() => {
               setBuilderOpen(false);
               setEditingHomework(null);
+              setBuilderDraft(null);
             }}
             onNotify={onNotify}
-            onOpenSettings={() => {
-              setBuilderOpen(false);
-              setActiveHomeworkId(null);
-              setNav('settings');
-            }}
           />
         ) : activeHomework && activeHomeworkClass ? (
           <TeacherHomeworkDetail
@@ -404,6 +476,7 @@ export function TeacherDashboard({
             reminders={data.reminders}
             onBack={() => setActiveHomeworkId(null)}
             onEdit={() => {
+              setBuilderDraft(null);
               setEditingHomework(activeHomework);
               setBuilderOpen(true);
             }}
@@ -420,9 +493,91 @@ export function TeacherDashboard({
           />
         ) : nav === 'settings' ? (
           <TeacherSettings
+            classCount={data.classes.length}
+            homeworkCount={data.homeworks.length}
+            reportSettings={data.reportSettings}
+            onUpdateReportSettings={handleUpdateReportSettings}
             onBack={() => setNav('homeworks')}
             onNotify={onNotify}
           />
+        ) : nav === 'bank' ? (
+          <div className="space-y-5">
+            <div className="no-print grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-200/70">
+              <button
+                type="button"
+                onClick={() => setBankMode('curriculum')}
+                className={`min-h-[46px] rounded-xl px-4 text-sm font-extrabold transition-colors ${
+                  bankMode === 'curriculum'
+                    ? 'bg-white text-blue-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                بنك الدراسات الإسلامية ({toAr(BANK.length)} سؤالاً)
+              </button>
+              <button
+                type="button"
+                onClick={() => setBankMode('custom')}
+                className={`min-h-[46px] rounded-xl px-4 text-sm font-extrabold transition-colors ${
+                  bankMode === 'custom'
+                    ? 'bg-white text-emerald-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                البنك المخصص والاستيراد ({toAr(activeBankQuestions.length)} سؤالاً)
+              </button>
+            </div>
+
+            {bankMode === 'curriculum' ? (
+              <CurriculumBankView
+                classes={data.classes}
+                onQuickCreateHomework={handleQuickCreateHomeworkFromBank}
+                onOpenInBuilder={(draft) => {
+                  if (data.classes.length === 0) {
+                    setNav('classes');
+                    onNotify(
+                      'أنشئ فصلاً دراسياً أولاً ثم افتح الأسئلة في منشئ الواجب.',
+                      'info'
+                    );
+                    return;
+                  }
+                  setEditingHomework(null);
+                  setBuilderDraft(draft);
+                  setBuilderOpen(true);
+                  setNav('homeworks');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onOpenHomeworkDetail={(hwId) => {
+                  setActiveHomeworkId(hwId);
+                  setNav('homeworks');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onNotify={onNotify}
+              />
+            ) : (
+              <QuestionBankView
+                bank={activeBank}
+                questions={activeBankQuestions}
+                onAddBankQuestions={handleAddBankQuestions}
+                onDeleteBankQuestion={handleDeleteBankQuestion}
+                onCreateHomeworkFromSelected={(draft) => {
+                  if (data.classes.length === 0) {
+                    setNav('classes');
+                    onNotify(
+                      'أنشئ فصلاً دراسياً أولاً ثم أنشئ الواجب من بنك الأسئلة.',
+                      'info'
+                    );
+                    return;
+                  }
+                  setEditingHomework(null);
+                  setBuilderDraft(draft);
+                  setBuilderOpen(true);
+                  setNav('homeworks');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onNotify={onNotify}
+              />
+            )}
+          </div>
         ) : nav === 'classes' ? (
           <TeacherClasses
             classes={data.classes}
@@ -432,11 +587,6 @@ export function TeacherDashboard({
             onUpdateClass={handleUpdateClass}
             onDeleteClass={handleDeleteClass}
             onNotify={onNotify}
-            onOpenSettings={() => {
-              setBuilderOpen(false);
-              setActiveHomeworkId(null);
-              setNav('settings');
-            }}
           />
         ) : nav === 'reports' ? (
           <TeacherReports
@@ -461,9 +611,7 @@ export function TeacherDashboard({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                  {currentTeacher?.name
-                    ? `مرحباً، ${currentTeacher.name}`
-                    : 'لوحة تحكم المعلم'}
+                  {teacherName ? `مرحباً، ${teacherName}` : 'لوحة تحكم المعلم'}
                 </h1>
                 <p className="mt-1 text-base text-slate-600">
                   تابع جميع واجباتك وحالة كل طالب من مكان واحد.
@@ -665,6 +813,7 @@ export function TeacherDashboard({
                           <button
                             type="button"
                             onClick={() => {
+                              setBuilderDraft(null);
                               setEditingHomework(hw);
                               setBuilderOpen(true);
                             }}
@@ -757,10 +906,12 @@ export function TeacherDashboard({
         )}
       </main>
 
+      <DeveloperFooter variant="compact" className="pb-24 md:pb-4" />
+
       {/* Mobile Bottom Tab Bar (Compact <= 15% viewport height, hidden on print & inside builder) */}
       {!builderOpen && (
         <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
-          <div className="grid grid-cols-3 h-16">
+          <div className="grid grid-cols-4 h-16">
             <button
               type="button"
               onClick={() => {
@@ -773,6 +924,19 @@ export function TeacherDashboard({
             >
               <BookOpenCheck className="h-5 w-5" />
               <span>الواجبات</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveHomeworkId(null);
+                setNav('bank');
+              }}
+              className={`flex flex-col items-center justify-center gap-1 text-xs font-bold ${
+                nav === 'bank' ? 'text-blue-700' : 'text-slate-500'
+              }`}
+            >
+              <Database className="h-5 w-5" />
+              <span>بنك الأسئلة</span>
             </button>
             <button
               type="button"

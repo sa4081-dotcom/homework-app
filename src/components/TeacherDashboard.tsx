@@ -457,6 +457,10 @@ export function TeacherDashboard({
         {builderOpen ? (
           <HomeworkBuilder
             classes={data.classes}
+            bankQuestions={activeBankQuestions}
+            questionBanks={data.questionBanks ?? [defaultBankBundle.bank]}
+            defaultBankId={activeBank.id}
+            onAddBankQuestion={(q) => handleAddBankQuestions([q])}
             initialClassId={selectedClassId}
             editingHomework={editingHomework}
             initialDraft={builderDraft}
@@ -735,7 +739,7 @@ export function TeacherDashboard({
               <EmptyState
                 icon={<BookOpenCheck className="h-7 w-7" />}
                 title="لا توجد واجبات منشورة بعد"
-                description="أنشئ واجبك الأول برفع صورة من صفحة الكتاب أو كتابة الأسئلة يدوياً خلال دقائق."
+                description="أنشئ واجبك الأول باختيار الأسئلة مباشرة من بنك الأسئلة خلال دقائق."
                 action={
                   <button
                     type="button"

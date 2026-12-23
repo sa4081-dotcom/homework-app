@@ -1,9 +1,8 @@
 import {
   ArrowRight,
   CheckCircle2,
-  Cpu,
+  Database,
   HardDrive,
-  ScanText,
   ShieldCheck,
 } from 'lucide-react';
 import { ReportSettings } from '../types';
@@ -61,31 +60,31 @@ export function TeacherSettings({
               التطبيق يعمل محلياً بالكامل بدون أي مفتاح أو خادم
             </h2>
             <p className="text-sm text-emerald-900/90 mt-1 leading-relaxed">
-              لا يحتاج التطبيق إلى أي مفتاح API أو اشتراك أو خادم خارجي. تتم قراءة النصوص وتوليد الأسئلة وتصحيح إجابات الطلاب مباشرةً داخل متصفحك مجاناً وبلا حدود.
+              لا يحتاج التطبيق إلى أي مفتاح API أو اشتراك أو خادم خارجي. تتم إدارة بنك الأسئلة وإنشاء الواجبات وتصحيح إجابات الطلاب مباشرةً داخل متصفحك.
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div className="rounded-2xl border border-emerald-200 bg-white/90 p-4 flex items-start gap-2.5">
-            <ScanText className="h-5 w-5 text-blue-700 shrink-0 mt-0.5" />
+            <Database className="h-5 w-5 text-blue-700 shrink-0 mt-0.5" />
             <div>
               <div className="text-sm font-bold text-slate-900">
-                قراءة الصور (OCR)
+                بنك الأسئلة المحلي
               </div>
               <div className="text-xs text-slate-600 mt-0.5">
-                Tesseract.js داخل المتصفح (عربي + إنجليزي) مع إمكانية لصق النص يدوياً.
+                اختيار الأسئلة مباشرة حسب المادة والدرس ونوع السؤال مع الحفظ المحلي.
               </div>
             </div>
           </div>
           <div className="rounded-2xl border border-emerald-200 bg-white/90 p-4 flex items-start gap-2.5">
-            <Cpu className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
+            <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
             <div>
               <div className="text-sm font-bold text-slate-900">
-                توليد الأسئلة بالقواعد
+                تصحيح وتقارير تلقائية
               </div>
               <div className="text-xs text-slate-600 mt-0.5">
-                اضغط على أي كلمة أو رقم لإنشاء أكمل الفراغ واختيار متعدد وصح أو خطأ.
+                رصد فوري للدرجات وإصدار تقارير الفصول والطلاب الجاهزة للطباعة.
               </div>
             </div>
           </div>

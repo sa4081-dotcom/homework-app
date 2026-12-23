@@ -671,7 +671,7 @@ export async function parseBankFile(
       return {
         items: [],
         notice:
-          'ملف PDF هذا مصوّر (لا يحتوي نصاً قابلاً للنسخ). انسخ الأسئلة والصقها في تبويب "لصق نص"، أو استخرج النص منها في منشئ الواجبات.',
+          'ملف PDF هذا مصوّر (لا يحتوي نصاً قابلاً للنسخ). انسخ الأسئلة والصقها في تبويب "لصق نص".',
       };
     }
     return { items: parseBankText(rawText, defaults), rawText };

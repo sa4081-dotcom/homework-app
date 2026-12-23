@@ -27,6 +27,7 @@ export interface QuestionBank {
 export interface BankQuestion {
   id: string;
   bankId: string;
+  subject?: string;
   section: string;
   unit: string;
   lesson: string;

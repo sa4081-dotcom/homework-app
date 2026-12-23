@@ -1,8 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   FileText,
-  FileUp,
-  Loader2,
   Plus,
   Trash2,
   X,
@@ -17,7 +15,6 @@ import {
   normalizeArabicForCompare,
   toAr,
 } from '../lib/arabic';
-import { extractTextFromImagesWithOcr } from '../lib/ocrClient';
 
 interface PreviewItem {
   id: string;
@@ -37,15 +34,11 @@ export function ImportNamesModal({
   onConfirmImport: (newStudents: Student[], skippedDuplicates: number) => void;
   onClose: () => void;
 }) {
-  const [method, setMethod] = useState<'paste' | 'image'>('paste');
   const [rawText, setRawText] = useState('');
-  const [pdfLoading, setPdfLoading] = useState(false);
-  const [pdfFileName, setPdfFileName] = useState('');
   const [error, setError] = useState('');
 
   const [previewItems, setPreviewItems] = useState<PreviewItem[] | null>(null);
   const [manualAddName, setManualAddName] = useState('');
-  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const existingNormalizedSet = useMemo(() => {
     const s = new Set<string>();
@@ -86,7 +79,6 @@ export function ImportNamesModal({
 
   const handleReset = () => {
     setRawText('');
-    setPdfFileName('');
     setError('');
     setPreviewItems(null);
     setManualAddName('');
@@ -100,60 +92,6 @@ export function ImportNamesModal({
       return;
     }
     setPreviewItems(cleaned.map((name) => ({ id: createId('imp'), name })));
-  };
-
-  const handleRosterFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError('');
-
-    const isPdf =
-      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (isPdf) {
-      setError(
-        'لقراءة الأسماء بدون خادم أو مفتاح: افتح ملف PDF ثم انسخ الأسماء والصقها في تبويب "لصق نص"، أو خذ لقطة شاشة للقائمة وارفعها كصورة هنا.'
-      );
-      if (pdfInputRef.current) pdfInputRef.current.value = '';
-      return;
-    }
-
-    if (!file.type.startsWith('image/')) {
-      setError('يرجى اختيار صورة (JPG/PNG) لكشف الأسماء أو استخدام تبويب "لصق نص".');
-      if (pdfInputRef.current) pdfInputRef.current.value = '';
-      return;
-    }
-
-    setPdfFileName(file.name);
-    setPdfLoading(true);
-    try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('تعذّر قراءة الصورة.'));
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.readAsDataURL(file);
-      });
-
-      const results = await extractTextFromImagesWithOcr([dataUrl]);
-      const combined = results.map((r) => r.text).join('\n');
-      const cleaned = cleanExtractedStudentNames(combined);
-      if (cleaned.length === 0) {
-        setError('لم يُعثر على أسماء طلاب واضحة في الصورة. جرّب صورة أوضح أو استخدم "لصق نص".');
-        return;
-      }
-
-      setPreviewItems(cleaned.map((name) => ({ id: createId('imp'), name })));
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? `تعذّر استخراج الأسماء (${err.message}). يمكنك استخدام "لصق نص" مباشرة.`
-          : 'تعذّر استخراج الأسماء من الصورة. حاول مرة أخرى أو استخدم لصق النص.'
-      );
-    } finally {
-      setPdfLoading(false);
-      if (pdfInputRef.current) {
-        pdfInputRef.current.value = '';
-      }
-    }
   };
 
   const handleEditPreview = (id: string, value: string) => {
@@ -223,130 +161,43 @@ export function ImportNamesModal({
         {/* Body */}
         <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-5">
           {previewItems === null ? (
-            <>
-              {/* Switch between Paste Text & Upload PDF */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMethod('paste');
-                    setError('');
-                  }}
-                  className={`min-h-[46px] rounded-lg text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-colors ${
-                    method === 'paste'
-                      ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileText className="h-4 w-4" />
-                  <span>لصق نص</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMethod('image');
-                    setError('');
-                  }}
-                  className={`min-h-[46px] rounded-lg text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-colors ${
-                    method === 'image'
-                      ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileUp className="h-4 w-4" />
-                  <span>صورة كشف الأسماء</span>
-                </button>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5 flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-blue-700" />
+                  <span>الصق قائمة الأسماء (اسم واحد في كل سطر)</span>
+                </label>
+                <textarea
+                  rows={8}
+                  value={rawText}
+                  onChange={(e) => setRawText(e.target.value)}
+                  placeholder={
+                    'مثال:\n1. محمد أحمد الغامدي\n2. فاطمة سالم الشهري\n3. عبدالله ناصر المطيري\n4. مريم علي الدوسري\n5. خالد فهد العسيري'
+                  }
+                  className="w-full rounded-2xl border border-slate-300 bg-slate-50 p-4 text-base text-slate-900 leading-relaxed focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+                <p className="mt-1.5 text-xs sm:text-sm text-slate-500">
+                  سيتم تلقائياً إزالة الأرقام مثل (1. 2. 3.) والمسافات الزائدة والأسطر الفارغة والأسماء المكررة.
+                </p>
               </div>
 
-              {method === 'paste' ? (
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-1.5">
-                      الصق قائمة الأسماء (اسم واحد في كل سطر)
-                    </label>
-                    <textarea
-                      rows={7}
-                      value={rawText}
-                      onChange={(e) => setRawText(e.target.value)}
-                      placeholder={
-                        'مثال:\n1. محمد أحمد الغامدي\n2. فاطمة سالم الشهري\n3. عبدالله ناصر المطيري\n4. مريم علي الدوسري\n5. خالد فهد العسيري'
-                      }
-                      className="w-full rounded-2xl border border-slate-300 bg-slate-50 p-4 text-base text-slate-900 leading-relaxed focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
-                    />
-                    <p className="mt-1.5 text-xs sm:text-sm text-slate-500">
-                      سيتم تلقائياً إزالة الأرقام مثل (1. 2. 3.) والمسافات الزائدة والأسطر الفارغة والأسماء المكررة.
-                    </p>
-                  </div>
-
-                  {error && (
-                    <div
-                      role="alert"
-                      className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
-                    >
-                      {error}
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleParseText}
-                    className="w-full min-h-[52px] rounded-xl bg-blue-700 text-white text-base font-bold hover:bg-blue-800 transition-colors"
-                  >
-                    استخراج ومعاينة الأسماء
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <input
-                    ref={pdfInputRef}
-                    type="file"
-                    accept="image/*,application/pdf,.pdf"
-                    onChange={handleRosterFileUpload}
-                    className="hidden"
-                  />
-
-                  <button
-                    type="button"
-                    disabled={pdfLoading}
-                    onClick={() => pdfInputRef.current?.click()}
-                    className="w-full rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 p-8 flex flex-col items-center justify-center text-center transition-colors disabled:opacity-70"
-                  >
-                    {pdfLoading ? (
-                      <>
-                        <Loader2 className="h-10 w-10 text-blue-700 animate-spin" />
-                        <span className="mt-3 text-lg font-bold text-blue-900">
-                          جارٍ قراءة الأسماء داخل المتصفح...
-                        </span>
-                        <span className="mt-1 text-sm text-slate-600">
-                          {pdfFileName}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-700 text-white">
-                          <FileUp className="h-7 w-7" />
-                        </span>
-                        <span className="mt-3 text-lg font-bold text-slate-900">
-                          اضغط لاختيار صورة كشف الطلاب
-                        </span>
-                        <span className="mt-1 text-sm text-slate-600">
-                          تُقرأ داخل المتصفح بدون مفتاح أو خادم (عربي + إنجليزي)
-                        </span>
-                      </>
-                    )}
-                  </button>
-
-                  {error && (
-                    <div
-                      role="alert"
-                      className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 leading-relaxed"
-                    >
-                      <p>{error}</p>
-                    </div>
-                  )}
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+                >
+                  {error}
                 </div>
               )}
-            </>
+
+              <button
+                type="button"
+                onClick={handleParseText}
+                className="w-full min-h-[52px] rounded-xl bg-blue-700 text-white text-base font-bold hover:bg-blue-800 transition-colors"
+              >
+                معاينة الأسماء قبل الاستيراد
+              </button>
+            </div>
           ) : (
             /* Preview Table before Saving */
             <div className="space-y-4">
